@@ -38,12 +38,46 @@
 
   /* --- Accesibilidad y Foco --- */
   --puck-color-focus-ring: var(--focus);
-  --puck-color-selection-bg: var(--primary);
+  --puck-color-selection-bg: transparent;
   --puck-color-selection-border: var(--primary);
 
   /* --- Indicadores Drag & Drop --- */
   --puck-color-highlight: var(--neon);
   --puck-color-overlay-backdrop: rgba(0, 0, 0, 0.5);
+}
+
+/* ==========================================================================
+ * Refinamiento visual del Canvas de Puck: Hover y Selección discretos y legibles
+ * Evita fondos azules intensos que cubren el texto e imágenes del componente
+ * ========================================================================== */
+
+/* Estado B: Hover sobre un componente - Contorno sutil, 0% fondo azul que tape el contenido */
+[class*="_DraggableComponent--hover"] > [class*="_DraggableComponent-overlayWrapper"] > [class*="_DraggableComponent-overlay"] {
+  background: transparent !important;
+  outline: 1.5px solid var(--primary, #0d4eab) !important;
+  outline-offset: -1px !important;
+  border-radius: 4px;
+}
+
+/* Estado C: Componente seleccionado - Contorno nítido y acento limpio sin fondo opaco */
+[class*="_DraggableComponent--isSelected"] > [class*="_DraggableComponent-overlayWrapper"] > [class*="_DraggableComponent-overlay"] {
+  background: color-mix(in srgb, var(--primary, #0d4eab) 4%, transparent) !important;
+  outline: 2px solid var(--primary, #0d4eab) !important;
+  outline-offset: -1px !important;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary, #0d4eab) 20%, transparent);
+  border-radius: 4px;
+}
+
+/* DropZone y áreas de inserción sin overlay azul invasivo */
+[class*="_DropZone--isAreaSelected"],
+[class*="_DropZone--hoveringOverArea"] {
+  background: color-mix(in srgb, var(--primary, #0d4eab) 4%, transparent) !important;
+  outline-color: var(--primary, #0d4eab) !important;
+}
+
+/* Controles flotantes de Puck (acciones de duplicar, eliminar, mover) siempre nítidos y visibles */
+[class*="_DraggableComponent-actionsOverlay"] {
+  z-index: 20 !important;
 }
 
 /* Forzar que los popovers/dropdowns internos de Puck queden por encima del editor en pantalla completa */
@@ -52,35 +86,65 @@
   z-index: 99999 !important;
 }
 
-/* Forzar estilos de encabezados en el editor y preview para sobreescribir el reset de Tailwind */
-.prose h1, .ProseMirror h1 {
-  font-size: 2.25rem !important; /* 36px */
-  line-height: 2.5rem !important;
-  font-weight: 700 !important;
-  margin-top: 1.5em !important;
-  margin-bottom: 0.5em !important;
+/* Evitar que el contenido del editor RichText se superponga o transparente detrás de la toolbar sticky al hacer scroll */
+[class*="RichTextEditor-menu"],
+[class*="_RichTextEditor-menu_"],
+div:has(> [data-puck-rte-menu="true"]),
+[data-puck-rte-menu="true"],
+[data-testid="rich-text-toolbar"] {
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 40 !important;
+  background-color: var(--puck-color-surface-muted, var(--surface-secondary, var(--surface, #1e293b))) !important;
+  opacity: 1 !important;
 }
 
-.prose h2, .ProseMirror h2 {
-  font-size: 1.875rem !important; /* 30px */
-  line-height: 2.25rem !important;
-  font-weight: 700 !important;
-  margin-top: 1.5em !important;
-  margin-bottom: 0.5em !important;
+[class*="RichTextEditor"] .rich-text,
+[class*="RichTextEditor"] .ProseMirror {
+  position: relative;
+  z-index: 1 !important;
 }
 
-.prose h3, .ProseMirror h3 {
-  font-size: 1.5rem !important; /* 24px */
-  line-height: 2rem !important;
-  font-weight: 700 !important;
-  margin-top: 1.5em !important;
-  margin-bottom: 0.5em !important;
+/* Estilos de encabezados para el editor lateral (sidebar) de Puck (el lienzo central, vista previa y portal usan .editorial-content en globals.css) */
+.ProseMirror h1,
+.ProseMirror h2,
+.ProseMirror h3,
+.ProseMirror h4,
+.ProseMirror h5,
+.ProseMirror h6 {
+  font-weight: 700;
+  margin-top: 1.25em;
+  margin-bottom: 0.5em;
 }
 
-.prose h4, .ProseMirror h4 {
-  font-size: 1.25rem !important; /* 20px */
-  line-height: 1.75rem !important;
-  font-weight: 700 !important;
+.ProseMirror h1 {
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+}
+
+.ProseMirror h2 {
+  font-size: 1.5rem;
+  line-height: 1.875rem;
+}
+
+.ProseMirror h3 {
+  font-size: 1.25rem;
+  line-height: 1.625rem;
+}
+
+.ProseMirror h4 {
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+}
+
+.ProseMirror h5 {
+  font-size: 1rem;
+  line-height: 1.375rem;
+}
+
+.ProseMirror h6 {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
 }
 
 /* --- Forzar visibilidad del header de Puck en móviles --- */

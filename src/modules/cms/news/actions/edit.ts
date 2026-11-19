@@ -17,6 +17,7 @@ export const editNews = async (
     updateTag("public-news");
     updateTag(`public-news-detail-${slug}`);
     updateTag("admin-news");
+    updateTag(`admin-news-detail-${id}`);
 
     return {
       error: false,

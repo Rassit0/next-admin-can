@@ -1,4 +1,76 @@
 import React from "react";
+import { RichTextContent } from "@/ui/components/rich-text";
+
+export type HeadingBlockProps = {
+  text: string;
+  level?: "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
+};
+
+export const HeadingBlock = ({ text, level }: HeadingBlockProps) => {
+  const Tag = level || "h2";
+
+  let sizeClass = "";
+  switch (Tag) {
+    case "h1":
+      sizeClass = "text-4xl sm:text-5xl";
+      break;
+    case "h2":
+      sizeClass = "text-3xl sm:text-4xl";
+      break;
+    case "h3":
+      sizeClass = "text-2xl sm:text-3xl";
+      break;
+    case "h4":
+      sizeClass = "text-xl sm:text-2xl";
+      break;
+    case "h5":
+      sizeClass = "text-lg sm:text-xl";
+      break;
+    case "h6":
+      sizeClass = "text-base sm:text-lg";
+      break;
+    default:
+      sizeClass = "text-3xl sm:text-4xl";
+  }
+
+  return (
+    <Tag
+      className={`font-heading font-bold text-oxford mb-4 mt-8 uppercase leading-tight tracking-tight ${sizeClass}`}
+    >
+      {text}
+    </Tag>
+  );
+};
+
+export type RichTextBlockProps = {
+  text: string | React.ReactNode;
+};
+
+export const RichTextBlock = ({ text }: RichTextBlockProps) => {
+  return <RichTextContent content={text} className="my-4" />;
+};
+
+export type QuoteBlockProps = {
+  quote: string;
+  author?: string;
+};
+
+export const QuoteBlock = ({ quote, author }: QuoteBlockProps) => {
+  return (
+    <blockquote className="my-8 border-l-4 border-neon pl-6 italic text-oxford">
+      <p className="text-xl leading-relaxed">&ldquo;{quote}&rdquo;</p>
+      {author && (
+        <footer className="mt-2 text-sm font-semibold text-muted-foreground uppercase tracking-wider">
+          — {author}
+        </footer>
+      )}
+    </blockquote>
+  );
+};
+
+export const DividerBlock = () => {
+  return <hr className="my-12 border-border" />;
+};
 
 export type ImageBlockProps = {
   url?: string;
@@ -129,16 +201,10 @@ export const TextImageBlock = ({
           </div>
         )}
       </div>
-      <div
+      <RichTextContent
+        content={text}
         style={{ flex: layout === "60-40" ? "6 1 300px" : "1 1 300px" }}
-        className="prose prose-lg max-w-none text-muted-foreground prose-headings:font-heading prose-headings:font-700 prose-headings:uppercase prose-headings:text-oxford prose-h1:text-4xl prose-h2:text-3xl prose-h3:text-2xl prose-h4:text-xl prose-h5:text-lg prose-h6:text-base prose-a:text-neon prose-img:rounded-2xl prose-img:border prose-img:border-border"
-      >
-        {typeof text === "string" ? (
-          <div dangerouslySetInnerHTML={{ __html: text }} />
-        ) : (
-          text
-        )}
-      </div>
+      />
     </div>
   );
 };
@@ -201,16 +267,10 @@ export const ImageTextBlock = ({
           </div>
         )}
       </div>
-      <div
+      <RichTextContent
+        content={text}
         style={{ flex: layout === "60-40" ? "6 1 300px" : "1 1 300px" }}
-        className="prose prose-lg max-w-none text-muted-foreground prose-headings:font-heading prose-headings:font-700 prose-headings:uppercase prose-headings:text-oxford prose-h1:text-4xl prose-h2:text-3xl prose-h3:text-2xl prose-h4:text-xl prose-h5:text-lg prose-h6:text-base prose-a:text-neon prose-img:rounded-2xl prose-img:border prose-img:border-border"
-      >
-        {typeof text === "string" ? (
-          <div dangerouslySetInnerHTML={{ __html: text }} />
-        ) : (
-          text
-        )}
-      </div>
+      />
     </div>
   );
 };

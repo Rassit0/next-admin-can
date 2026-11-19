@@ -1,6 +1,14 @@
 import type { Config } from "@puckeditor/core";
-import Image from "next/image";
-import { ImageBlock, TextImageBlock, ImageTextBlock, GalleryBlock } from "./shared-blocks";
+import {
+  HeadingBlock,
+  RichTextBlock,
+  QuoteBlock,
+  DividerBlock,
+  ImageBlock,
+  TextImageBlock,
+  ImageTextBlock,
+  GalleryBlock,
+} from "./shared-blocks";
 import { Geist, Geist_Mono, Oswald } from "next/font/google";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -81,37 +89,10 @@ export const serverConfig: Config<NewsBlockProps> = {
   },
   components: {
     Heading: {
-      render: ({ text, level }) => {
-        const Tag = level || "h2";
-        let sizeClass = "";
-        switch (Tag) {
-          case "h1": sizeClass = "text-4xl sm:text-5xl"; break;
-          case "h2": sizeClass = "text-3xl sm:text-4xl"; break;
-          case "h3": sizeClass = "text-2xl sm:text-3xl"; break;
-          case "h4": sizeClass = "text-xl sm:text-2xl"; break;
-          case "h5": sizeClass = "text-lg sm:text-xl"; break;
-          case "h6": sizeClass = "text-base sm:text-lg"; break;
-          default: sizeClass = "text-3xl sm:text-4xl";
-        }
-        return (
-          <Tag className={`font-heading font-700 text-oxford mb-4 mt-8 uppercase ${sizeClass}`}>
-            {text}
-          </Tag>
-        );
-      },
+      render: ({ text, level }) => <HeadingBlock text={text} level={level} />,
     },
     RichText: {
-      render: ({ text }) => {
-        return (
-          <div className="prose prose-lg max-w-none text-muted-foreground prose-headings:font-heading prose-headings:font-700 prose-headings:uppercase prose-headings:text-oxford prose-a:text-neon prose-img:rounded-2xl prose-img:border prose-img:border-border">
-            {typeof text === "string" ? (
-              <div dangerouslySetInnerHTML={{ __html: text }} />
-            ) : (
-              text
-            )}
-          </div>
-        );
-      },
+      render: ({ text }) => <RichTextBlock text={text} />,
     },
     Image: {
       render: (props) => <ImageBlock {...props} />,
@@ -123,18 +104,7 @@ export const serverConfig: Config<NewsBlockProps> = {
       render: (props) => <ImageTextBlock {...props} />,
     },
     Quote: {
-      render: ({ quote, author }) => {
-        return (
-          <blockquote className="my-8 border-l-4 border-neon pl-6 italic text-oxford">
-            <p className="text-xl leading-relaxed">"{quote}"</p>
-            {author && (
-              <footer className="mt-2 text-sm font-600 text-muted-foreground uppercase tracking-wider">
-                — {author}
-              </footer>
-            )}
-          </blockquote>
-        );
-      },
+      render: ({ quote, author }) => <QuoteBlock quote={quote} author={author} />,
     },
     Gallery: {
       render: ({ images, columns }) => {
@@ -142,9 +112,7 @@ export const serverConfig: Config<NewsBlockProps> = {
       },
     },
     Divider: {
-      render: () => {
-        return <hr className="my-12 border-border" />;
-      },
+      render: () => <DividerBlock />,
     },
   },
 };

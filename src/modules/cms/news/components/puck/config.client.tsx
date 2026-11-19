@@ -4,7 +4,17 @@ import { Geist, Geist_Mono, Oswald } from "next/font/google";
 import { useState } from "react";
 import { FileUploader } from "@/ui/components/file-uploader/FileUploader";
 import { Spinner, Button } from "@heroui/react";
-import { ImageBlock, TextImageBlock, ImageTextBlock, GalleryBlock } from "./shared-blocks";
+import {
+  HeadingBlock,
+  RichTextBlock,
+  QuoteBlock,
+  DividerBlock,
+  ImageBlock,
+  TextImageBlock,
+  ImageTextBlock,
+  GalleryBlock,
+} from "./shared-blocks";
+import { createPuckRichTextField } from "./puck-richtext-adapter";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({
@@ -108,13 +118,27 @@ type NewsBlockProps = {
       radius?: "0px" | "8px" | "16px" | "24px" | "100%";
     }[];
   };
-  Divider: {};
+  Divider: Record<string, never>;
 };
 
 // Cache to temporarily store URLs for newly uploaded images during the session
 const uploadedUrlsCache = new Map<string, string>();
 
 const IMAGE_UPLOAD_TIMEOUT_MS = 60000;
+
+type ToastFn = (
+  message: string,
+  options?: Record<string, unknown>,
+) => unknown;
+
+interface PuckImageUploaderFieldProps {
+  value: string;
+  onChange: (value: string) => void;
+  uploadSessionId: string;
+  addUploading: () => void;
+  removeUploading: () => void;
+  toast: ToastFn;
+}
 
 function PuckImageUploaderField({
   value,
@@ -123,7 +147,7 @@ function PuckImageUploaderField({
   addUploading,
   removeUploading,
   toast,
-}: any) {
+}: PuckImageUploaderFieldProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -146,7 +170,7 @@ function PuckImageUploaderField({
         onChange(res.data.id);
         toast("Imagen subida correctamente", { type: "success" });
       }
-    } catch (err: any) {
+    } catch {
       setErrorMsg("Error de red o timeout");
       toast("Error de red o timeout", { type: "error" });
       setFiles([]);
@@ -205,10 +229,16 @@ const createAssetUploaderField = (
   uploadSessionId: string,
   addUploading: () => void,
   removeUploading: () => void,
-  toast: any,
+  toast: ToastFn,
 ) => ({
   type: "custom" as const,
-  render: ({ onChange, value }: any) => {
+  render: ({
+    onChange,
+    value,
+  }: {
+    onChange: (val: string) => void;
+    value: string;
+  }) => {
     return (
       <PuckImageUploaderField
         value={value}
@@ -226,7 +256,7 @@ export const createPuckConfig = (
   uploadSessionId: string,
   addUploading: () => void,
   removeUploading: () => void,
-  toast: any,
+  toast: ToastFn,
 ): Config<NewsBlockProps> => {
   const assetUploaderField = createAssetUploaderField(
     uploadSessionId,
@@ -268,52 +298,18 @@ export const createPuckConfig = (
           level: "h2",
         },
         render: ({ text, level }) => {
-          const Tag = level || "h2";
-          
-          let sizeClass = "";
-          switch (Tag) {
-            case "h1": sizeClass = "text-4xl sm:text-5xl"; break;
-            case "h2": sizeClass = "text-3xl sm:text-4xl"; break;
-            case "h3": sizeClass = "text-2xl sm:text-3xl"; break;
-            case "h4": sizeClass = "text-xl sm:text-2xl"; break;
-            case "h5": sizeClass = "text-lg sm:text-xl"; break;
-            case "h6": sizeClass = "text-base sm:text-lg"; break;
-            default: sizeClass = "text-3xl sm:text-4xl";
-          }
-          
-          return (
-            <Tag
-              className={`font-heading font-700 text-oxford mb-4 mt-8 uppercase ${sizeClass}`}
-            >
-              {text}
-            </Tag>
-          );
+          return <HeadingBlock text={text} level={level} />;
         },
       },
       RichText: {
         fields: {
-          text: {
-            type: "richtext",
-            options: {
-              textAlign: {
-                types: ["heading", "paragraph"],
-              },
-            },
-          },
+          text: createPuckRichTextField("news"),
         },
         defaultProps: {
           text: "Escribe algo asombroso...",
         },
         render: ({ text }) => {
-          return (
-            <div className="prose prose-lg max-w-none text-muted-foreground prose-headings:font-heading prose-headings:font-700 prose-headings:uppercase prose-headings:text-oxford prose-h1:text-4xl prose-h2:text-3xl prose-h3:text-2xl prose-h4:text-xl prose-h5:text-lg prose-h6:text-base prose-a:text-neon prose-img:rounded-2xl prose-img:border prose-img:border-border">
-              {typeof text === "string" ? (
-                <div dangerouslySetInnerHTML={{ __html: text }} />
-              ) : (
-                text
-              )}
-            </div>
-          );
+          return <RichTextBlock text={text} />;
         },
       },
       Image: {
@@ -373,7 +369,7 @@ export const createPuckConfig = (
           radius: "16px",
         },
         render: ({ url, assetId, alt, caption, size, alignment, verticalAlignment, radius }) => {
-          const displayUrl = uploadedUrlsCache.get(assetId) || url;
+          const displayUrl = assetId ? uploadedUrlsCache.get(assetId) || url : undefined;
           return <ImageBlock url={displayUrl} alt={alt} caption={caption} size={size} alignment={alignment} verticalAlignment={verticalAlignment} radius={radius} />;
         },
       },
@@ -386,14 +382,7 @@ export const createPuckConfig = (
               { label: "60-40", value: "60-40" },
             ],
           },
-          text: {
-            type: "richtext",
-            options: {
-              textAlign: {
-                types: ["heading", "paragraph"],
-              },
-            },
-          },
+          text: createPuckRichTextField("compact"),
           assetId: assetUploaderField,
           alt: { type: "text" },
           caption: { type: "text" },
@@ -462,7 +451,7 @@ export const createPuckConfig = (
           imageVerticalAlignment,
           imageRadius,
         }) => {
-          const displayUrl = uploadedUrlsCache.get(assetId) || url;
+          const displayUrl = assetId ? uploadedUrlsCache.get(assetId) || url : undefined;
           return (
             <TextImageBlock
               text={text}
@@ -490,14 +479,7 @@ export const createPuckConfig = (
           assetId: assetUploaderField,
           alt: { type: "text" },
           caption: { type: "text" },
-          text: {
-            type: "richtext",
-            options: {
-              textAlign: {
-                types: ["heading", "paragraph"],
-              },
-            },
-          },
+          text: createPuckRichTextField("compact"),
           imageSize: {
             type: "select",
             options: [
@@ -563,7 +545,7 @@ export const createPuckConfig = (
           imageVerticalAlignment,
           imageRadius,
         }) => {
-          const displayUrl = uploadedUrlsCache.get(assetId) || url;
+          const displayUrl = assetId ? uploadedUrlsCache.get(assetId) || url : undefined;
           return (
             <ImageTextBlock
               text={text}
@@ -589,19 +571,7 @@ export const createPuckConfig = (
           author: "",
         },
         render: ({ quote, author }) => {
-          return (
-            <blockquote
-              style={{
-                borderLeft: "4px solid #000",
-                paddingLeft: "16px",
-                margin: "16px 0",
-                fontStyle: "italic",
-              }}
-            >
-              <p>{quote}</p>
-              {author && <footer>— {author}</footer>}
-            </blockquote>
-          );
+          return <QuoteBlock quote={quote} author={author} />;
         },
       },
       Gallery: {
@@ -682,7 +652,7 @@ export const createPuckConfig = (
           return {
             props: {
               ...props,
-              images: (props.images || []).map((img: any) => ({
+              images: (props.images || []).map((img) => ({
                 ...img,
                 radius: img.radius !== undefined ? img.radius : "16px",
               })),
@@ -691,7 +661,9 @@ export const createPuckConfig = (
         },
         render: ({ images, columns }) => {
           const resolvedImages = (images || []).map((img) => {
-            const displayUrl = uploadedUrlsCache.get(img.assetId as string) || img.url;
+            const displayUrl = img.assetId
+              ? uploadedUrlsCache.get(img.assetId as string) || img.url
+              : undefined;
             return {
               ...img,
               url: displayUrl,
@@ -704,7 +676,7 @@ export const createPuckConfig = (
       Divider: {
         fields: {},
         defaultProps: {},
-        render: () => <hr style={{ margin: "32px 0" }} />,
+        render: () => <DividerBlock />,
       },
     },
   };

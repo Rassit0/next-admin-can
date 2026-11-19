@@ -10,6 +10,8 @@
   --color-neon: var(--neon);
   --color-neon-strong: var(--neon-strong);
   --color-primary: var(--primary);
+  --color-oxford: var(--foreground);
+  --color-muted-foreground: var(--muted);
   --color-silver: var(--silver);
   --color-silver-deep: var(--silver-deep);
   --color-background-portal: var(--background-portal);
@@ -249,4 +251,344 @@
   .pb-safe {
     padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
   }
+}
+
+/* ==========================================================================
+ * Sistema Centralizado de Estilos Editoriales (CMS Noticias y Portal Público)
+ * Garantiza fidelidad entre Editor Puck (Canvas), Vista Previa y Portal Web
+ * ========================================================================== */
+.editorial-content {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 1.125rem;
+  line-height: 1.75;
+  color: color-mix(in oklch, var(--foreground) 88%, transparent);
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+}
+
+/* --- Párrafos y separación vertical --- */
+.editorial-content p,
+.editorial-content .rich-text p,
+.editorial-content .rich-text .ProseMirror p:not(:last-child) {
+  margin-top: 0;
+  margin-bottom: 1.25em;
+  line-height: 1.75;
+}
+
+.editorial-content > p:last-child,
+.editorial-content > div > p:last-child,
+.editorial-content .rich-text > p:last-child,
+.editorial-content .rich-text .ProseMirror > p:last-child {
+  margin-bottom: 0;
+}
+
+/* Consistencia de párrafos vacíos previamente guardados en Editor, Preview y Portal */
+.editorial-content p:empty::before,
+.editorial-content .rich-text p:empty::before,
+.editorial-content .rich-text .ProseMirror p:empty::before {
+  content: "\00a0";
+  display: inline-block;
+}
+
+/* --- Listas desordenadas (ul), ordenadas (ol) y anidadas --- */
+.editorial-content ul,
+.editorial-content .rich-text ul,
+.editorial-content .rich-text .ProseMirror ul {
+  list-style-type: disc;
+  padding-left: 1.625em;
+  margin-top: 0.75em;
+  margin-bottom: 1.25em;
+}
+
+.editorial-content ol,
+.editorial-content .rich-text ol,
+.editorial-content .rich-text .ProseMirror ol {
+  list-style-type: decimal;
+  padding-left: 1.625em;
+  margin-top: 0.75em;
+  margin-bottom: 1.25em;
+}
+
+.editorial-content ol[type="a"],
+.editorial-content .rich-text ol[type="a"],
+.editorial-content .rich-text .ProseMirror ol[type="a"] {
+  list-style-type: lower-alpha;
+}
+
+.editorial-content ol[type="A"],
+.editorial-content .rich-text ol[type="A"],
+.editorial-content .rich-text .ProseMirror ol[type="A"] {
+  list-style-type: upper-alpha;
+}
+
+.editorial-content ol[type="i"],
+.editorial-content .rich-text ol[type="i"],
+.editorial-content .rich-text .ProseMirror ol[type="i"] {
+  list-style-type: lower-roman;
+}
+
+.editorial-content ol[type="I"],
+.editorial-content .rich-text ol[type="I"],
+.editorial-content .rich-text .ProseMirror ol[type="I"] {
+  list-style-type: upper-roman;
+}
+
+.editorial-content ul ul,
+.editorial-content ol ul,
+.editorial-content .rich-text ul ul,
+.editorial-content .rich-text ol ul,
+.editorial-content .rich-text .ProseMirror ul ul,
+.editorial-content .rich-text .ProseMirror ol ul {
+  list-style-type: circle;
+  margin-top: 0.375em;
+  margin-bottom: 0.375em;
+}
+
+.editorial-content ul ul ul,
+.editorial-content ol ul ul,
+.editorial-content .rich-text ul ul ul,
+.editorial-content .rich-text ol ul ul,
+.editorial-content .rich-text .ProseMirror ul ul ul,
+.editorial-content .rich-text .ProseMirror ol ul ul {
+  list-style-type: square;
+}
+
+.editorial-content ol ol,
+.editorial-content ul ol,
+.editorial-content .rich-text ol ol,
+.editorial-content .rich-text ul ol,
+.editorial-content .rich-text .ProseMirror ol ol,
+.editorial-content .rich-text .ProseMirror ul ol {
+  margin-top: 0.375em;
+  margin-bottom: 0.375em;
+}
+
+.editorial-content li,
+.editorial-content .rich-text li,
+.editorial-content .rich-text .ProseMirror li {
+  margin-top: 0.375em;
+  margin-bottom: 0.375em;
+  padding-left: 0.25em;
+  line-height: 1.75;
+}
+
+.editorial-content li::marker,
+.editorial-content .rich-text li::marker,
+.editorial-content .rich-text .ProseMirror li::marker {
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.editorial-content li > p,
+.editorial-content .rich-text li > p,
+.editorial-content .rich-text .ProseMirror li > p:not(:last-child) {
+  margin-top: 0;
+  margin-bottom: 0.375em;
+}
+
+.editorial-content li > p:last-child,
+.editorial-content .rich-text li > p:last-child,
+.editorial-content .rich-text .ProseMirror li > p:last-child {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* --- Encabezados Editoriales H1 - H6 --- */
+.editorial-content h1,
+.editorial-content h2,
+.editorial-content h3,
+.editorial-content h4,
+.editorial-content h5,
+.editorial-content h6,
+.editorial-content .rich-text h1,
+.editorial-content .rich-text h2,
+.editorial-content .rich-text h3,
+.editorial-content .rich-text h4,
+.editorial-content .rich-text h5,
+.editorial-content .rich-text h6,
+.editorial-content .rich-text .ProseMirror h1,
+.editorial-content .rich-text .ProseMirror h2,
+.editorial-content .rich-text .ProseMirror h3,
+.editorial-content .rich-text .ProseMirror h4,
+.editorial-content .rich-text .ProseMirror h5,
+.editorial-content .rich-text .ProseMirror h6 {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--foreground);
+  letter-spacing: -0.01em;
+  margin-top: 1.5em;
+  margin-bottom: 0.5em;
+}
+
+.editorial-content h1,
+.editorial-content .rich-text h1,
+.editorial-content .rich-text .ProseMirror h1 {
+  font-size: 2.25rem;
+  line-height: 2.5rem;
+}
+
+.editorial-content h2,
+.editorial-content .rich-text h2,
+.editorial-content .rich-text .ProseMirror h2 {
+  font-size: 1.875rem;
+  line-height: 2.25rem;
+}
+
+.editorial-content h3,
+.editorial-content .rich-text h3,
+.editorial-content .rich-text .ProseMirror h3 {
+  font-size: 1.5rem;
+  line-height: 2rem;
+}
+
+.editorial-content h4,
+.editorial-content .rich-text h4,
+.editorial-content .rich-text .ProseMirror h4 {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+}
+
+.editorial-content h5,
+.editorial-content .rich-text h5,
+.editorial-content .rich-text .ProseMirror h5 {
+  font-size: 1.125rem;
+  line-height: 1.625rem;
+}
+
+.editorial-content h6,
+.editorial-content .rich-text h6,
+.editorial-content .rich-text .ProseMirror h6 {
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+
+/* --- Control de bordes superior/inferior del contenedor editorial --- */
+.editorial-content > :first-child,
+.editorial-content > div > :first-child,
+.editorial-content .rich-text > :first-child,
+.editorial-content .rich-text .ProseMirror > :first-child {
+  margin-top: 0;
+}
+
+.editorial-content > :last-child,
+.editorial-content > div > :last-child,
+.editorial-content .rich-text > :last-child,
+.editorial-content .rich-text .ProseMirror > :last-child {
+  margin-bottom: 0;
+}
+
+/* --- Citas (Blockquote) --- */
+.editorial-content blockquote,
+.editorial-content .rich-text blockquote,
+.editorial-content .rich-text .ProseMirror blockquote {
+  margin: 1.75em 0;
+  padding: 0.25em 0 0.25em 1.25em;
+  border-left: 4px solid var(--neon);
+  font-style: italic;
+  color: var(--foreground);
+}
+
+.editorial-content blockquote p:last-child,
+.editorial-content .rich-text blockquote p:last-child,
+.editorial-content .rich-text .ProseMirror blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+/* --- Enlaces y formato en línea --- */
+.editorial-content a,
+.editorial-content .rich-text a,
+.editorial-content .rich-text .ProseMirror a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 500;
+  transition: color 0.15s ease;
+}
+
+.editorial-content a:hover,
+.editorial-content .rich-text a:hover,
+.editorial-content .rich-text .ProseMirror a:hover {
+  color: var(--neon-strong);
+}
+
+.editorial-content strong,
+.editorial-content b {
+  font-weight: 700;
+  color: var(--foreground);
+}
+
+.editorial-content em,
+.editorial-content i {
+  font-style: italic;
+}
+
+.editorial-content u {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.editorial-content s,
+.editorial-content del {
+  text-decoration: line-through;
+}
+
+/* --- Divisores, Código e Imágenes --- */
+.editorial-content hr,
+.editorial-content .rich-text hr,
+.editorial-content .rich-text .ProseMirror hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 2.5em 0;
+}
+
+.editorial-content code,
+.editorial-content .rich-text code,
+.editorial-content .rich-text .ProseMirror code {
+  background-color: color-mix(in oklch, var(--foreground) 8%, transparent);
+  padding: 0.15em 0.4em;
+  border-radius: 0.375rem;
+  font-family: var(--font-mono), monospace;
+  font-size: 0.875em;
+}
+
+.editorial-content pre,
+.editorial-content .rich-text pre,
+.editorial-content .rich-text .ProseMirror pre {
+  background-color: color-mix(in oklch, var(--foreground) 6%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+  overflow-x: auto;
+  margin: 1.5em 0;
+}
+
+.editorial-content pre code,
+.editorial-content .rich-text pre code,
+.editorial-content .rich-text .ProseMirror pre code {
+  background-color: transparent;
+  padding: 0;
+  border-radius: 0;
+  font-size: 0.875rem;
+}
+
+.editorial-content img {
+  border-radius: 1rem;
+  border: 1px solid var(--border);
+  max-width: 100%;
+  height: auto;
+}
+
+/* --- Soporte retroactivo de atributo HTML align --- */
+.editorial-content [align="left"] {
+  text-align: left;
+}
+.editorial-content [align="center"] {
+  text-align: center;
+}
+.editorial-content [align="right"] {
+  text-align: right;
+}
+.editorial-content [align="justify"] {
+  text-align: justify;
 }

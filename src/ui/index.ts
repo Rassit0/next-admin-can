@@ -31,3 +31,4 @@ export * from "./components/table-actions/TableActions";
 export * from "./components/InfoTooltip";
 export * from "./components/page/error/ModuleGuard";
 export * from "./components/footer/GlobalFooter";
+export * from "./components/rich-text";

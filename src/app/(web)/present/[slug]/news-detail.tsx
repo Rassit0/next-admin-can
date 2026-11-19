@@ -17,17 +17,20 @@ export function NewsDetail({
 
   // Render legacy content if not structured
   const legacyContent = !isStructured && (
-    <div className="prose prose-lg max-w-none text-muted-foreground prose-headings:font-heading prose-headings:font-700 prose-headings:uppercase prose-headings:text-oxford prose-a:text-neon prose-img:rounded-2xl prose-img:border prose-img:border-border">
-      <p className="text-xl font-500 leading-relaxed text-oxford/80">
+    <div>
+      <p className="text-xl font-medium leading-relaxed text-oxford/80 mb-8">
         {article.excerpt}
       </p>
-      <div dangerouslySetInnerHTML={{ __html: article.content || "" }} />
+      <div
+        className="editorial-content max-w-none"
+        dangerouslySetInnerHTML={{ __html: article.content || "" }}
+      />
     </div>
   );
 
   const structuredRenderer = isStructured && (
     <div className="puck-render-container">
-      <p className="text-xl font-500 leading-relaxed text-oxford/80 mb-8">
+      <p className="text-xl font-medium leading-relaxed text-oxford/80 mb-8">
         {article.excerpt}
       </p>
       <Render config={(puckConfig || serverConfig) as any} data={article.structuredContent} />
