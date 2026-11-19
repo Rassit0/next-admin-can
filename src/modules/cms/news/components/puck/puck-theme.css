@@ -89,14 +89,20 @@
 /* Evitar que el contenido del editor RichText se superponga o transparente detrás de la toolbar sticky al hacer scroll */
 [class*="RichTextEditor-menu"],
 [class*="_RichTextEditor-menu_"],
-div:has(> [data-puck-rte-menu="true"]),
-[data-puck-rte-menu="true"],
-[data-testid="rich-text-toolbar"] {
+div:has(> [data-puck-rte-menu="true"]:not([data-bubble-menu="true"])),
+[data-puck-rte-menu="true"]:not([data-bubble-menu="true"]),
+[data-testid="rich-text-toolbar"]:not([data-bubble-menu="true"]) {
   position: sticky !important;
   top: 0 !important;
   z-index: 40 !important;
   background-color: var(--puck-color-surface-muted, var(--surface-secondary, var(--surface, #1e293b))) !important;
   opacity: 1 !important;
+}
+
+/* Barra contextual (Bubble Toolbar) flotante sobre selecciones de texto en canvas */
+[data-bubble-menu="true"],
+[data-testid="rich-text-bubble-toolbar"] {
+  z-index: 9999 !important;
 }
 
 [class*="RichTextEditor"] .rich-text,

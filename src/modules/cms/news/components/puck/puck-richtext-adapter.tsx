@@ -9,6 +9,7 @@ import {
 import type { Editor } from "@tiptap/core";
 import {
   PUCK_DISABLED_BUILTIN_OPTIONS,
+  RichTextBubbleToolbar,
   RichTextEditor,
   RichTextToolbar,
   computeRichTextToolbarState,
@@ -170,12 +171,12 @@ export function createPuckRichTextField(
       />
     ),
     renderInlineMenu: ({ editor, editorState, readOnly }) => (
-      <PuckRichTextToolbarBridge
+      <RichTextBubbleToolbar
         editor={editor}
-        editorState={editorState as Record<string, unknown> | null}
+        editorState={editorState as RichTextToolbarState | null}
         readOnly={readOnly}
-        inline={true}
         profile={profile}
+        testId="rich-text-toolbar"
       />
     ),
   };

@@ -10,6 +10,11 @@ export {
 } from "./RichTextToolbar";
 
 export {
+  RichTextBubbleToolbar,
+  type RichTextBubbleToolbarProps,
+} from "./RichTextBubbleToolbar";
+
+export {
   RichTextContent,
   type RichTextContentProps,
 } from "./RichTextContent";

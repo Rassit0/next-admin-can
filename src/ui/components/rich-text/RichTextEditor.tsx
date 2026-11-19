@@ -11,6 +11,7 @@ import {
 import { computeRichTextToolbarState } from "./config/selector";
 import { createRichTextExtensions } from "./extensions";
 import { RichTextToolbar } from "./RichTextToolbar";
+import { RichTextBubbleToolbar } from "./RichTextBubbleToolbar";
 
 export interface RichTextEditorProps {
   /**
@@ -70,6 +71,11 @@ export interface RichTextEditorProps {
    * @default false
    */
   immediatelyRender?: boolean;
+  /**
+   * Habilita la barra de formato contextual flotante (Bubble Toolbar) sobre selecciones de texto.
+   * @default false
+   */
+  bubbleMenu?: boolean;
 }
 
 /**
@@ -90,6 +96,7 @@ export function RichTextEditor({
   minHeight = "160px",
   editorProps,
   immediatelyRender = false,
+  bubbleMenu = false,
 }: RichTextEditorProps) {
   const resolvedProfile = useMemo(
     () => resolveRichTextProfile(profileInput),
@@ -192,6 +199,15 @@ export function RichTextEditor({
         readOnly={readOnly}
         inline={false}
       />
+
+      {bubbleMenu && (
+        <RichTextBubbleToolbar
+          editor={editor}
+          editorState={editorState}
+          profile={resolvedProfile}
+          readOnly={readOnly}
+        />
+      )}
 
       <div
         onClick={() => {
