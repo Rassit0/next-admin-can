@@ -1,0 +1,171 @@
+import { Extension, type Extensions } from "@tiptap/core";
+import { Document } from "@tiptap/extension-document";
+import { Paragraph } from "@tiptap/extension-paragraph";
+import { Text } from "@tiptap/extension-text";
+import { Heading, type Level } from "@tiptap/extension-heading";
+import { Bold } from "@tiptap/extension-bold";
+import { Italic } from "@tiptap/extension-italic";
+import { Underline } from "@tiptap/extension-underline";
+import { Strike } from "@tiptap/extension-strike";
+import {
+  BulletList,
+  ListItem,
+  ListKeymap,
+  OrderedList,
+} from "@tiptap/extension-list";
+import TextAlign from "@tiptap/extension-text-align";
+import { history, undo, redo } from "@tiptap/pm/history";
+import type { DocumentFeatures } from "../types/editor-api";
+import {
+  TextColorExtension,
+  TextHighlightExtension,
+  DOCUMENT_COLOR_PALETTE,
+  DOCUMENT_HIGHLIGHT_PALETTE,
+} from "./marks";
+
+declare module "@tiptap/core" {
+  interface Commands<ReturnType> {
+    documentHistory: {
+      /**
+       * Deshacer la última acción en el historial documental.
+       */
+      undo: () => ReturnType;
+      /**
+       * Rehacer la última acción deshecha en el historial documental.
+       */
+      redo: () => ReturnType;
+    };
+  }
+}
+
+/**
+ * Extensión de historial ProseMirror autónoma para DocumentEditor.
+ */
+export const DocumentHistoryExtension = Extension.create({
+  name: "documentHistory",
+
+  addCommands() {
+    return {
+      undo:
+        () =>
+        ({ state, dispatch }) => {
+          return undo(state, dispatch);
+        },
+      redo:
+        () =>
+        ({ state, dispatch }) => {
+          return redo(state, dispatch);
+        },
+    };
+  },
+
+  addProseMirrorPlugins() {
+    return [
+      history({
+        depth: 100,
+        newGroupDelay: 350,
+      }),
+    ];
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      "Mod-z": () => undo(this.editor.state, this.editor.view.dispatch),
+      "Mod-y": () => redo(this.editor.state, this.editor.view.dispatch),
+      "Shift-Mod-z": () => redo(this.editor.state, this.editor.view.dispatch),
+    };
+  },
+});
+
+export interface CreateDocumentExtensionsOptions {
+  features: DocumentFeatures;
+  tabKeyBehavior?: "navigate-form" | "indent-paragraphs";
+}
+
+/**
+ * Fábrica de extensiones para DocumentEditor (Fase 1).
+ */
+export function createDocumentExtensions({
+  features,
+}: CreateDocumentExtensionsOptions): Extensions {
+  const extensions: Extensions = [
+    Document,
+    Paragraph,
+    Text,
+  ];
+
+  if (features.headings !== false) {
+    const levels: Level[] = Array.isArray(features.headings)
+      ? (features.headings as Level[])
+      : [1, 2, 3, 4, 5, 6];
+
+    extensions.push(
+      Heading.configure({
+        levels,
+      }),
+    );
+  }
+
+  if (features.bold) {
+    extensions.push(Bold);
+  }
+
+  if (features.italic) {
+    extensions.push(Italic);
+  }
+
+  if (features.underline) {
+    extensions.push(Underline);
+  }
+
+  if (features.strike) {
+    extensions.push(Strike);
+  }
+
+  if (features.bulletList || features.orderedList) {
+    extensions.push(ListItem);
+    extensions.push(ListKeymap);
+
+    if (features.bulletList) {
+      extensions.push(BulletList);
+    }
+
+    if (features.orderedList) {
+      extensions.push(OrderedList);
+    }
+  }
+
+  if (features.textAlign !== false) {
+    const alignments = Array.isArray(features.textAlign)
+      ? features.textAlign
+      : ["left", "center", "right", "justify"];
+
+    extensions.push(
+      TextAlign.configure({
+        types: ["heading", "paragraph"],
+        alignments,
+      }),
+    );
+  }
+
+  if (features.textColor) {
+    extensions.push(TextColorExtension);
+  }
+
+  if (features.textHighlight) {
+    extensions.push(TextHighlightExtension);
+  }
+
+  if (features.history) {
+    extensions.push(DocumentHistoryExtension);
+  }
+
+  return extensions;
+}
+
+export {
+  TextColorExtension,
+  TextHighlightExtension,
+  DOCUMENT_COLOR_PALETTE,
+  DOCUMENT_HIGHLIGHT_PALETTE,
+};
