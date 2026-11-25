@@ -17,6 +17,10 @@ export {
   type BulletListNode,
   type OrderedListNode,
   type TextNode,
+  type DocumentImageAttrs,
+  type DocumentImageNode,
+  type DocumentImageLayout,
+  DOCUMENT_IMAGE_LAYOUTS,
   type DocumentMark,
   type BoldMark,
   type ItalicMark,
@@ -30,6 +34,10 @@ export {
   isParagraphNode,
   isBulletListNode,
   isOrderedListNode,
+  isDocumentImageNode,
+  isValidImageSrc,
+  isValidPersistentImageSrc,
+  isValidDisplayImageSrc,
 } from "./types/document-schema";
 
 export {
@@ -58,6 +66,7 @@ export {
   LineHeightExtension,
   ParagraphSpacingExtension,
   IndentationExtension,
+  DocumentImageExtension,
 } from "./extensions";
 
 export { computeContentHash } from "./utils/hash";

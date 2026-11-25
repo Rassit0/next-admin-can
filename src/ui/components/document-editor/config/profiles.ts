@@ -21,6 +21,7 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileName, DocumentFeatures> = 
     paragraphSpacing: false,
     indent: false,
     firstLineIndent: false,
+    images: false,
   },
   compact: {
     headings: [2, 3],
@@ -39,6 +40,7 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileName, DocumentFeatures> = 
     paragraphSpacing: false,
     indent: false,
     firstLineIndent: false,
+    images: false,
   },
   document: {
     headings: [1, 2, 3, 4, 5, 6],
@@ -57,6 +59,7 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileName, DocumentFeatures> = 
     paragraphSpacing: true,
     indent: true,
     firstLineIndent: true,
+    images: true,
   },
   news: {
     headings: [1, 2, 3, 4, 5, 6],
@@ -75,6 +78,7 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileName, DocumentFeatures> = 
     paragraphSpacing: true,
     indent: true,
     firstLineIndent: true,
+    images: true,
   },
 };
 

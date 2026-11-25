@@ -33,6 +33,10 @@ export interface DocumentFeatures {
    * Fase 2: Sangría de primera línea independiente para párrafos.
    */
   firstLineIndent: boolean;
+  /**
+   * Fase 3A: Soporte para inserción y renderizado de imágenes documentales.
+   */
+  images?: boolean;
 }
 
 export interface DocumentToolbarConfig {

@@ -19,12 +19,43 @@ import type {
 } from "./types/sync";
 import {
   isDocumentJSON,
+  isValidPersistentImageSrc,
   type DocumentJSON,
+  type BlockNode,
 } from "./types/document-schema";
 import { resolveDocumentProfile } from "./config/profiles";
 import { createDocumentExtensions } from "./extensions";
 import { DocumentTopRibbon } from "./DocumentTopRibbon";
 import { computeContentHash } from "./utils/hash";
+
+function sanitizeBlockForPersistence(block: unknown): unknown {
+  if (!block || typeof block !== "object") return block;
+  const candidate = block as { type?: string; attrs?: Record<string, unknown> };
+  if (candidate.type === "documentImage" && candidate.attrs) {
+    const attrs = { ...candidate.attrs };
+    delete attrs.displaySrc;
+    const isPersistent = isValidPersistentImageSrc(attrs.src);
+    return {
+      ...candidate,
+      attrs: {
+        ...attrs,
+        src: isPersistent ? attrs.src : "",
+      },
+    };
+  }
+  return block;
+}
+
+function sanitizeDocForPersistence(docNode: unknown): DocumentJSON["doc"] {
+  const raw = docNode as DocumentJSON["doc"];
+  if (!raw || typeof raw !== "object" || !Array.isArray(raw.content)) {
+    return raw;
+  }
+  return {
+    ...raw,
+    content: raw.content.map(sanitizeBlockForPersistence) as BlockNode[],
+  };
+}
 
 function toDocumentJSON(docNode: unknown): DocumentJSON {
   return {
@@ -32,7 +63,7 @@ function toDocumentJSON(docNode: unknown): DocumentJSON {
     schemaType: "gestion360/document",
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
-    doc: docNode as DocumentJSON["doc"],
+    doc: sanitizeDocForPersistence(docNode),
   };
 }
 

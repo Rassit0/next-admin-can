@@ -33,6 +33,10 @@ import {
   MAX_INDENT_LEVEL,
   INDENT_STEP_PX,
 } from "./indentation";
+import {
+  DocumentImageExtension,
+  type DocumentImageOptions,
+} from "./document-image";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -198,6 +202,11 @@ export function createDocumentExtensions({
     );
   }
 
+  // Fase 3A: Soporte de imágenes documentales
+  if (features.images) {
+    extensions.push(DocumentImageExtension);
+  }
+
   return extensions;
 }
 
@@ -213,4 +222,6 @@ export {
   MIN_INDENT_LEVEL,
   MAX_INDENT_LEVEL,
   INDENT_STEP_PX,
+  DocumentImageExtension,
+  type DocumentImageOptions,
 };
