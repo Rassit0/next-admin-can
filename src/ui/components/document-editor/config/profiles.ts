@@ -17,6 +17,10 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileName, DocumentFeatures> = 
     textHighlight: false,
     clearFormat: true,
     history: true,
+    lineHeight: false,
+    paragraphSpacing: false,
+    indent: false,
+    firstLineIndent: false,
   },
   compact: {
     headings: [2, 3],
@@ -31,6 +35,10 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileName, DocumentFeatures> = 
     textHighlight: false,
     clearFormat: true,
     history: true,
+    lineHeight: ["1", "1.15", "1.5", "2"],
+    paragraphSpacing: false,
+    indent: false,
+    firstLineIndent: false,
   },
   document: {
     headings: [1, 2, 3, 4, 5, 6],
@@ -45,6 +53,10 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileName, DocumentFeatures> = 
     textHighlight: true,
     clearFormat: true,
     history: true,
+    lineHeight: ["1", "1.15", "1.5", "2"],
+    paragraphSpacing: true,
+    indent: true,
+    firstLineIndent: true,
   },
   news: {
     headings: [1, 2, 3, 4, 5, 6],
@@ -59,6 +71,10 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileName, DocumentFeatures> = 
     textHighlight: true,
     clearFormat: true,
     history: true,
+    lineHeight: ["1", "1.15", "1.5", "2"],
+    paragraphSpacing: true,
+    indent: true,
+    firstLineIndent: true,
   },
 };
 

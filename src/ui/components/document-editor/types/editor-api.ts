@@ -16,6 +16,23 @@ export interface DocumentFeatures {
   textHighlight: boolean;
   clearFormat: boolean;
   history: boolean;
+  /**
+   * Fase 2: Control de interlineado (párrafos y encabezados).
+   * Puede ser un array de opciones (ej. ["1", "1.15", "1.5", "2"]) o un booleano.
+   */
+  lineHeight: boolean | string[];
+  /**
+   * Fase 2: Control de espaciado anterior y posterior de párrafos.
+   */
+  paragraphSpacing: boolean;
+  /**
+   * Fase 2: Sangría izquierda y derecha de bloques.
+   */
+  indent: boolean;
+  /**
+   * Fase 2: Sangría de primera línea independiente para párrafos.
+   */
+  firstLineIndent: boolean;
 }
 
 export interface DocumentToolbarConfig {

@@ -54,4 +54,10 @@ export {
   resolveDocumentProfile,
 } from "./config/profiles";
 
+export {
+  LineHeightExtension,
+  ParagraphSpacingExtension,
+  IndentationExtension,
+} from "./extensions";
+
 export { computeContentHash } from "./utils/hash";

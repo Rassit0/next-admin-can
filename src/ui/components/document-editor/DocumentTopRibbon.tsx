@@ -17,6 +17,12 @@ import {
   Redo,
   Baseline,
   Highlighter,
+  ArrowDownUp,
+  BetweenVerticalStart,
+  IndentIncrease,
+  IndentDecrease,
+  Indent,
+  RotateCcw,
 } from "lucide-react";
 import type { DocumentFeatures } from "./types/editor-api";
 import {
@@ -39,9 +45,13 @@ export function DocumentTopRibbon({
 }: DocumentTopRibbonProps) {
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showHighlightPicker, setShowHighlightPicker] = useState(false);
+  const [showLineHeightPicker, setShowLineHeightPicker] = useState(false);
+  const [showSpacingPicker, setShowSpacingPicker] = useState(false);
 
   const colorPickerRef = useRef<HTMLDivElement>(null);
   const highlightPickerRef = useRef<HTMLDivElement>(null);
+  const lineHeightPickerRef = useRef<HTMLDivElement>(null);
+  const spacingPickerRef = useRef<HTMLDivElement>(null);
 
   // Cerrar pickers al hacer clic fuera
   useEffect(() => {
@@ -58,12 +68,37 @@ export function DocumentTopRibbon({
       ) {
         setShowHighlightPicker(false);
       }
+      if (
+        lineHeightPickerRef.current &&
+        !lineHeightPickerRef.current.contains(event.target as Node)
+      ) {
+        setShowLineHeightPicker(false);
+      }
+      if (
+        spacingPickerRef.current &&
+        !spacingPickerRef.current.contains(event.target as Node)
+      ) {
+        setShowSpacingPicker(false);
+      }
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, []);
+
+  // Forzar actualización del ribbon ante cambios de selección para reflejar formato activo
+  const [, setForceUpdate] = useState(0);
+  useEffect(() => {
+    if (!editor) return;
+    const update = () => setForceUpdate((n) => n + 1);
+    editor.on("selectionUpdate", update);
+    editor.on("transaction", update);
+    return () => {
+      editor.off("selectionUpdate", update);
+      editor.off("transaction", update);
+    };
+  }, [editor]);
 
   if (!editor) {
     return (
@@ -98,6 +133,24 @@ export function DocumentTopRibbon({
       : Array.isArray(features.headings)
         ? features.headings
         : [1, 2, 3, 4, 5, 6];
+
+  const inListItem = editor.isActive("listItem");
+  const isHeading = editor.isActive("heading");
+  const activeBlockAttrs = isHeading
+    ? editor.getAttributes("heading")
+    : editor.getAttributes("paragraph");
+
+  const currentLineHeight = (activeBlockAttrs?.lineHeight as string) || "";
+  const currentSpaceBefore =
+    (activeBlockAttrs?.marginTop as string) ||
+    (activeBlockAttrs?.spaceBefore as string) ||
+    "";
+  const currentSpaceAfter =
+    (activeBlockAttrs?.marginBottom as string) ||
+    (activeBlockAttrs?.spaceAfter as string) ||
+    "";
+  const currentIndentLeft = (activeBlockAttrs?.indentLeft as number) || 0;
+  const currentFirstLineIndent = (activeBlockAttrs?.firstLineIndent as string) || "";
 
   const buttonBase =
     "p-1.5 rounded-md text-foreground hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -359,6 +412,258 @@ export function DocumentTopRibbon({
           </button>
         </div>
       )}
+
+      {/* 4.5 Grupo Tipografía y Formato de Párrafo (Fase 2) */}
+      {(features.lineHeight ||
+        features.paragraphSpacing ||
+        features.indent ||
+        features.firstLineIndent) && (
+          <div className="h-5 w-[1px] bg-border mx-1" aria-hidden="true" />
+        )}
+
+      {(features.lineHeight ||
+        features.paragraphSpacing ||
+        features.indent ||
+        features.firstLineIndent) && (
+          <div className="flex items-center gap-0.5">
+            {/* Interlineado */}
+            {features.lineHeight && (
+              <div className="relative" ref={lineHeightPickerRef}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setShowLineHeightPicker(!showLineHeightPicker);
+                    setShowSpacingPicker(false);
+                    setShowColorPicker(false);
+                    setShowHighlightPicker(false);
+                  }}
+                  disabled={readOnly}
+                  aria-label="Interlineado"
+                  aria-expanded={showLineHeightPicker}
+                  className={`${buttonBase} ${currentLineHeight ? buttonActive : ""}`}
+                  title={`Interlineado${currentLineHeight ? `: ${currentLineHeight}` : ""}`}
+                >
+                  <ArrowDownUp className="w-4 h-4" />
+                </button>
+
+                {showLineHeightPicker && (
+                  <div
+                    className="absolute top-full left-0 mt-1 p-1 bg-popover text-popover-foreground rounded-lg shadow-lg border border-border z-50 flex flex-col gap-0.5 min-w-[140px]"
+                    role="dialog"
+                    aria-label="Opciones de interlineado"
+                  >
+                    {[
+                      { label: "1.0 (Sencillo)", value: "1" },
+                      { label: "1.15", value: "1.15" },
+                      { label: "1.5", value: "1.5" },
+                      { label: "2.0 (Doble)", value: "2" },
+                    ].map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          editor.chain().focus().setLineHeight(opt.value).run();
+                          setShowLineHeightPicker(false);
+                        }}
+                        className={`px-2 py-1 text-xs text-left rounded hover:bg-muted font-medium flex items-center justify-between ${currentLineHeight === opt.value
+                            ? "bg-primary/10 text-primary font-semibold"
+                            : ""
+                          }`}
+                      >
+                        <span>{opt.label}</span>
+                        {currentLineHeight === opt.value && (
+                          <span className="text-xs">✓</span>
+                        )}
+                      </button>
+                    ))}
+                    <div className="h-[1px] bg-border my-0.5" />
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        editor.chain().focus().unsetLineHeight().run();
+                        setShowLineHeightPicker(false);
+                      }}
+                      className="px-2 py-1 text-xs text-left text-muted-foreground hover:bg-muted rounded"
+                    >
+                      Por defecto
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Espaciado de Párrafo */}
+            {features.paragraphSpacing && (
+              <div className="relative" ref={spacingPickerRef}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setShowSpacingPicker(!showSpacingPicker);
+                    setShowLineHeightPicker(false);
+                    setShowColorPicker(false);
+                    setShowHighlightPicker(false);
+                  }}
+                  disabled={readOnly}
+                  aria-label="Espaciado de párrafo"
+                  aria-expanded={showSpacingPicker}
+                  className={`${buttonBase} ${currentSpaceBefore || currentSpaceAfter ? buttonActive : ""}`}
+                  title="Espaciado de párrafo"
+                >
+                  <BetweenVerticalStart className="w-4 h-4" />
+                </button>
+
+                {showSpacingPicker && (
+                  <div
+                    className="absolute top-full left-0 mt-1 p-2.5 bg-popover text-popover-foreground rounded-lg shadow-lg border border-border z-50 flex flex-col gap-2.5 w-56"
+                    role="dialog"
+                    aria-label="Opciones de espaciado"
+                  >
+                    <div>
+                      <div className="text-[11px] font-semibold text-muted-foreground mb-1">
+                        Espacio anterior {currentSpaceBefore ? `(${currentSpaceBefore})` : ""}
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {["0px", "4px", "8px", "16px"].map((val) => (
+                          <button
+                            key={val}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              if (val === "0px") {
+                                editor.chain().focus().unsetMarginTop().run();
+                              } else {
+                                editor.chain().focus().setMarginTop(val).run();
+                              }
+                            }}
+                            className={`px-1.5 py-0.5 text-xs rounded border text-center font-medium ${currentSpaceBefore === val || (!currentSpaceBefore && val === "0px")
+                                ? "bg-primary text-primary-foreground border-primary"
+                                : "border-input hover:bg-muted"
+                              }`}
+                          >
+                            {val}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="text-[11px] font-semibold text-muted-foreground mb-1">
+                        Espacio posterior {currentSpaceAfter ? `(${currentSpaceAfter})` : ""}
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {["0px", "4px", "8px", "16px"].map((val) => (
+                          <button
+                            key={val}
+                            type="button"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              if (val === "0px") {
+                                editor.chain().focus().unsetMarginBottom().run();
+                              } else {
+                                editor.chain().focus().setMarginBottom(val).run();
+                              }
+                            }}
+                            className={`px-1.5 py-0.5 text-xs rounded border text-center font-medium ${currentSpaceAfter === val || (!currentSpaceAfter && val === "0px")
+                                ? "bg-primary text-primary-foreground border-primary"
+                                : "border-input hover:bg-muted"
+                              }`}
+                          >
+                            {val}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="h-[1px] bg-border my-0.5" />
+                    <button
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        editor.chain().focus().unsetParagraphSpacing().run();
+                        setShowSpacingPicker(false);
+                      }}
+                      className="w-full text-center py-1 text-xs text-muted-foreground hover:bg-muted rounded"
+                    >
+                      Restablecer espaciados
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Sangrías Izquierda / Derecha */}
+            {features.indent && (
+              <>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => editor.chain().focus().decreaseIndent().run()}
+                  disabled={readOnly || inListItem || currentIndentLeft <= 0}
+                  aria-label="Disminuir sangría"
+                  className={buttonBase}
+                  title="Disminuir sangría"
+                >
+                  <IndentDecrease className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => editor.chain().focus().increaseIndent().run()}
+                  disabled={readOnly || inListItem || currentIndentLeft >= 8}
+                  aria-label="Aumentar sangría"
+                  className={`${buttonBase} ${currentIndentLeft > 0 ? buttonActive : ""}`}
+                  title={`Aumentar sangría${currentIndentLeft > 0 ? ` (nivel ${currentIndentLeft})` : ""}`}
+                >
+                  <IndentIncrease className="w-4 h-4" />
+                </button>
+              </>
+            )}
+
+            {/* Sangría de Primera Línea */}
+            {features.firstLineIndent && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => editor.chain().focus().toggleFirstLineIndent().run()}
+                disabled={readOnly || inListItem || isHeading}
+                aria-label="Sangría de primera línea"
+                aria-pressed={Boolean(currentFirstLineIndent)}
+                className={`${buttonBase} ${currentFirstLineIndent ? buttonActive : ""}`}
+                title="Sangría de primera línea"
+              >
+                <Indent className="w-4 h-4" />
+              </button>
+            )}
+
+            {/* Restablecimiento de formato de párrafo */}
+            {features.clearFormat && (
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  editor
+                    .chain()
+                    .focus()
+                    .unsetLineHeight()
+                    .unsetParagraphSpacing()
+                    .resetIndentation()
+                    .run();
+                }}
+                disabled={readOnly}
+                aria-label="Restablecer formato de párrafo"
+                className={buttonBase}
+                title="Restablecer formato de párrafo"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        )}
 
       {(features.bulletList || features.orderedList) && (
         <div className="h-5 w-[1px] bg-border mx-1" aria-hidden="true" />

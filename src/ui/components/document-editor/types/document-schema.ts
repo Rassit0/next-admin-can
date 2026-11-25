@@ -72,6 +72,14 @@ export interface ParagraphNode {
   type: "paragraph";
   attrs?: {
     textAlign?: TextAlignment;
+    lineHeight?: string | null;
+    marginTop?: string | null;
+    marginBottom?: string | null;
+    spaceBefore?: string | null;
+    spaceAfter?: string | null;
+    indentLeft?: number | null;
+    indentRight?: number | null;
+    firstLineIndent?: string | null;
   };
   content?: InlineNode[];
 }
@@ -81,6 +89,13 @@ export interface HeadingNode {
   attrs: {
     level: 1 | 2 | 3 | 4 | 5 | 6;
     textAlign?: TextAlignment;
+    lineHeight?: string | null;
+    marginTop?: string | null;
+    marginBottom?: string | null;
+    spaceBefore?: string | null;
+    spaceAfter?: string | null;
+    indentLeft?: number | null;
+    indentRight?: number | null;
   };
   content?: InlineNode[];
 }

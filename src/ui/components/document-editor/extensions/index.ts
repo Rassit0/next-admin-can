@@ -22,6 +22,17 @@ import {
   DOCUMENT_COLOR_PALETTE,
   DOCUMENT_HIGHLIGHT_PALETTE,
 } from "./marks";
+import { LineHeightExtension } from "./line-height";
+import {
+  ParagraphSpacingExtension,
+  PARAGRAPH_SPACING_PRESETS,
+} from "./paragraph-spacing";
+import {
+  IndentationExtension,
+  MIN_INDENT_LEVEL,
+  MAX_INDENT_LEVEL,
+  INDENT_STEP_PX,
+} from "./indentation";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -48,14 +59,14 @@ export const DocumentHistoryExtension = Extension.create({
     return {
       undo:
         () =>
-        ({ state, dispatch }) => {
-          return undo(state, dispatch);
-        },
+          ({ state, dispatch }) => {
+            return undo(state, dispatch);
+          },
       redo:
         () =>
-        ({ state, dispatch }) => {
-          return redo(state, dispatch);
-        },
+          ({ state, dispatch }) => {
+            return redo(state, dispatch);
+          },
     };
   },
 
@@ -83,10 +94,11 @@ export interface CreateDocumentExtensionsOptions {
 }
 
 /**
- * Fábrica de extensiones para DocumentEditor (Fase 1).
+ * Fábrica de extensiones para DocumentEditor.
  */
 export function createDocumentExtensions({
   features,
+  tabKeyBehavior = "navigate-form",
 }: CreateDocumentExtensionsOptions): Extensions {
   const extensions: Extensions = [
     Document,
@@ -160,6 +172,32 @@ export function createDocumentExtensions({
     extensions.push(DocumentHistoryExtension);
   }
 
+  // Fase 2: Herramientas tipográficas y formato avanzado
+  if (features.lineHeight) {
+    const lineHeights = Array.isArray(features.lineHeight)
+      ? features.lineHeight
+      : ["1", "1.15", "1.5", "2"];
+    extensions.push(
+      LineHeightExtension.configure({
+        lineHeights,
+      }),
+    );
+  }
+
+  if (features.paragraphSpacing) {
+    extensions.push(ParagraphSpacingExtension);
+  }
+
+  if (features.indent || features.firstLineIndent) {
+    extensions.push(
+      IndentationExtension.configure({
+        allowLeftRightIndent: features.indent !== false,
+        allowFirstLineIndent: features.firstLineIndent !== false,
+        tabKeyBehavior,
+      }),
+    );
+  }
+
   return extensions;
 }
 
@@ -168,4 +206,11 @@ export {
   TextHighlightExtension,
   DOCUMENT_COLOR_PALETTE,
   DOCUMENT_HIGHLIGHT_PALETTE,
+  LineHeightExtension,
+  ParagraphSpacingExtension,
+  PARAGRAPH_SPACING_PRESETS,
+  IndentationExtension,
+  MIN_INDENT_LEVEL,
+  MAX_INDENT_LEVEL,
+  INDENT_STEP_PX,
 };
