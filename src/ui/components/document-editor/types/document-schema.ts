@@ -120,7 +120,12 @@ export interface HeadingNode {
 
 export interface ListItemNode {
   type: "listItem";
-  content: Array<ParagraphNode | BulletListNode | OrderedListNode>;
+  content: Array<
+    | ParagraphNode
+    | BulletListNode
+    | OrderedListNode
+    | DocumentImageNode
+  >;
 }
 
 export interface BulletListNode {
@@ -151,6 +156,7 @@ export interface DocumentImageAttrs {
   width?: string | number | null;
   height?: string | number | null;
   layout?: DocumentImageLayout;
+  uploadId?: string | null;
 }
 
 /**
@@ -298,12 +304,18 @@ export const isValidImageSrc = isValidDisplayImageSrc;
 
 const VALID_LAYOUT_SET = new Set<string>(DOCUMENT_IMAGE_LAYOUTS);
 
+export interface DocumentImageExecutionNode {
+  type: "documentImage";
+  attrs: DocumentImageAttrs;
+}
+
 /**
- * Type guard estricto en runtime para nodo DocumentImageNode en el modelo canónico.
+ * Type guard estricto en runtime para nodo DocumentImageNode en el modelo canónico persistente.
  * Comprueba exhaustivamente:
  * - Estructura del nodo (`type === "documentImage"`).
  * - Existencia del contenedor de atributos `attrs`.
- * - `src` no vacío y compatible con `isValidPersistentImageSrc`.
+ * - `src` no vacío y estrictamente persistente (`isValidPersistentImageSrc`).
+ * - Ausencia de identificador transitorio de carga (`uploadId` nulo o ausente).
  * - `assetId`, `alt` y `caption` opcionales con tipo string, null o undefined.
  * - `width` y `height` opcionales con valores válidos (números positivos o cadenas no vacías).
  * - `layout` opcional perteneciente al conjunto cerrado de layouts permitidos.
@@ -315,19 +327,24 @@ export function isDocumentImageNode(node: unknown): node is DocumentImageNode {
     return false;
   }
 
-  const { src, assetId, alt, caption, width, height, layout } = n.attrs;
+  const { src, assetId, alt, caption, width, height, layout, uploadId } = n.attrs;
 
   // 1. src obligatorio y estrictamente persistente
   if (!isValidPersistentImageSrc(src)) {
     return false;
   }
 
-  // 2. assetId opcional (debe ser string, null o undefined)
+  // 2. Un nodo persistente canónico no puede poseer identificador transitorio de carga activo
+  if (uploadId !== undefined && uploadId !== null && uploadId.trim() !== "") {
+    return false;
+  }
+
+  // 3. assetId opcional (debe ser string, null o undefined)
   if (assetId !== undefined && assetId !== null && typeof assetId !== "string") {
     return false;
   }
 
-  // 3. alt y caption opcionales (deben ser string, null o undefined)
+  // 4. alt y caption opcionales (deben ser string, null o undefined)
   if (alt !== undefined && alt !== null && typeof alt !== "string") {
     return false;
   }
@@ -335,7 +352,7 @@ export function isDocumentImageNode(node: unknown): node is DocumentImageNode {
     return false;
   }
 
-  // 4. width y height opcionales (string, number, null o undefined)
+  // 5. width y height opcionales (string, number, null o undefined)
   if (
     width !== undefined &&
     width !== null &&
@@ -366,9 +383,75 @@ export function isDocumentImageNode(node: unknown): node is DocumentImageNode {
     return false;
   }
 
-  // 5. layout opcional, si existe debe pertenecer al conjunto cerrado
+  // 6. layout opcional, si existe debe pertenecer al conjunto cerrado
   if (layout !== undefined && layout !== null && !VALID_LAYOUT_SET.has(layout)) {
     return false;
+  }
+
+  return true;
+}
+
+/**
+ * Type guard en runtime para nodo de imagen durante su ciclo de ejecución en el editor.
+ * Admite nodos con previsualización temporal (`displaySrc` con blob: o data:image/*) y `uploadId`,
+ * o nodos que ya cuentan con URL persistente.
+ */
+export function isDocumentImageExecutionNode(
+  node: unknown,
+): node is DocumentImageExecutionNode {
+  if (!node || typeof node !== "object") return false;
+  const n = node as Partial<DocumentImageExecutionNode>;
+  if (n.type !== "documentImage" || !n.attrs || typeof n.attrs !== "object") {
+    return false;
+  }
+
+  const { src, displaySrc, width, height, layout } = n.attrs;
+
+  // Debe tener al menos una URL persistente válida o una URL de display temporal válida
+  const hasValidPersistent = isValidPersistentImageSrc(src);
+  const hasValidDisplay = isValidDisplayImageSrc(displaySrc);
+
+  if (!hasValidPersistent && !hasValidDisplay) {
+    return false;
+  }
+
+  // Dimensiones válidas si están presentes
+  if (typeof width === "number" && (isNaN(width) || width <= 0)) return false;
+  if (typeof height === "number" && (isNaN(height) || height <= 0)) return false;
+
+  // Layout válido si está presente
+  if (layout !== undefined && layout !== null && !VALID_LAYOUT_SET.has(layout)) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Validador recursivo en profundidad (Tree Traversal).
+ * Recorre exhaustivamente cualquier contenedor descendiente con array `content`
+ * (párrafos, listas, listItems, contenedores anidados) y comprueba que TODOS
+ * los nodos de tipo `documentImage` satisfagan estrictamente el contrato persistente.
+ */
+export function validateDocumentImagesRecursively(node: unknown): boolean {
+  if (!node || typeof node !== "object") return true;
+  const candidate = node as { type?: unknown };
+
+  if (candidate.type === "documentImage") {
+    if (!isDocumentImageNode(candidate)) {
+      return false;
+    }
+    // Un bloque atómico de imagen no posee nodos hijos
+    return true;
+  }
+
+  const contentArray = (node as { content?: unknown[] }).content;
+  if (Array.isArray(contentArray)) {
+    for (const child of contentArray) {
+      if (!validateDocumentImagesRecursively(child)) {
+        return false;
+      }
+    }
   }
 
   return true;
@@ -388,16 +471,8 @@ export function isDocumentJSON(val: unknown): val is DocumentJSON {
     return false;
   }
 
-  // Validar que los nodos de imagen presentes en el documento satisfagan el contrato persistente
-  for (const block of candidate.doc.content) {
-    if (block && typeof block === "object" && (block as { type?: unknown }).type === "documentImage") {
-      if (!isDocumentImageNode(block)) {
-        return false;
-      }
-    }
-  }
-
-  return true;
+  // Validación recursiva en profundidad de imágenes en toda la jerarquía documental
+  return validateDocumentImagesRecursively(candidate.doc);
 }
 
 export function isHeadingNode(node: unknown): node is HeadingNode {
@@ -423,4 +498,71 @@ export function isOrderedListNode(node: unknown): node is OrderedListNode {
   if (!node || typeof node !== "object") return false;
   const n = node as Partial<OrderedListNode>;
   return n.type === "orderedList" && Array.isArray(n.content);
+}
+
+// ============================================================================
+// 7. POLÍTICA DE FORMATOS Y TAMAÑO DE ARCHIVOS
+// ============================================================================
+
+export const SUPPORTED_IMAGE_MIME_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+] as const;
+
+export type SupportedImageMimeType = typeof SUPPORTED_IMAGE_MIME_TYPES[number];
+
+/** Tamaño máximo de imagen por defecto: 10 MB (10 * 1024 * 1024 bytes) */
+export const DEFAULT_MAX_IMAGE_FILE_SIZE = 10 * 1024 * 1024;
+
+export interface ImageFileValidationResult {
+  valid: boolean;
+  error?: "unsupported_format" | "file_too_large" | "invalid_file";
+  message?: string;
+}
+
+/**
+ * Valida un archivo de imagen en el cliente según tipo MIME y tamaño en bytes.
+ * Primera barrera de UX previa al inicio de la carga.
+ */
+export function validateImageFile(
+  file: File,
+  options?: {
+    maxSizeBytes?: number;
+    allowedMimeTypes?: readonly string[];
+  },
+): ImageFileValidationResult {
+  if (!file || typeof file !== "object" || typeof file.size !== "number") {
+    return {
+      valid: false,
+      error: "invalid_file",
+      message: "El archivo proporcionado no es válido.",
+    };
+  }
+
+  const maxBytes = options?.maxSizeBytes ?? DEFAULT_MAX_IMAGE_FILE_SIZE;
+  const allowedTypes = options?.allowedMimeTypes ?? SUPPORTED_IMAGE_MIME_TYPES;
+
+  if (file.size > maxBytes) {
+    const maxMB = (maxBytes / (1024 * 1024)).toFixed(0);
+    return {
+      valid: false,
+      error: "file_too_large",
+      message: `El archivo supera el tamaño máximo permitido de ${maxMB} MB.`,
+    };
+  }
+
+  const mimeType = (file.type || "").toLowerCase().trim();
+  const isAllowed = allowedTypes.some((t) => t.toLowerCase() === mimeType);
+
+  if (!isAllowed) {
+    return {
+      valid: false,
+      error: "unsupported_format",
+      message:
+        "Formato de imagen no admitido. Se admiten exclusivamente imágenes JPEG, PNG o WebP.",
+    };
+  }
+
+  return { valid: true };
 }

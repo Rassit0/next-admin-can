@@ -53,6 +53,80 @@ export interface DocumentKeyboardOptions {
   tabKeyBehavior?: "navigate-form" | "indent-paragraphs";
 }
 
+/**
+ * Fase 3B.1: Contexto de ejecución inyectado por el editor a cada operación de carga de imagen.
+ */
+export interface DocumentImageUploadContext {
+  /** Identificador único asignado por el editor a esta operación específica de carga */
+  uploadId: string;
+  /** Identificador unívoco de la sesión documental activa */
+  sessionId: string;
+  /** Identificador de la entidad activa en edición (si existe) */
+  entityId?: string;
+  /** Señal de cancelación estándar (AbortController.signal) */
+  signal: AbortSignal;
+  /** Notificador granular de progreso para actualizar la barra visual */
+  onProgress?: (percent: number) => void;
+}
+
+/**
+ * Fase 3B.1: Resultado devuelto por el adaptador de almacenamiento del consumidor.
+ */
+export interface DocumentImageUploadResult {
+  /** URL canónica persistente devuelta por el servidor (HTTP/HTTPS o ruta interna autorizada) */
+  src: string;
+  /** Identificador único del asset en el backend (opcional) */
+  assetId?: string | null;
+  /** Ancho intrínseco detectado (opcional) */
+  width?: number | null;
+  /** Alto intrínseco detectado (opcional) */
+  height?: number | null;
+  /** Texto alternativo opcional */
+  alt?: string | null;
+  /** Pie de foto opcional */
+  caption?: string | null;
+}
+
+/**
+ * Fase 3B.1: Contrato genérico desacoplado para subida de imágenes documentales.
+ * El consumidor adapta su servicio real (ej. uploadNewsAsset, S3, MinIO) sin que el editor conozca la infraestructura.
+ */
+export type DocumentImageUploadHandler = (
+  file: File,
+  context: DocumentImageUploadContext,
+) => Promise<DocumentImageUploadResult>;
+
+export interface DocumentImageUploadOptions {
+  /** Tamaño máximo permitido en bytes (por defecto: 10 MB) */
+  maxSizeBytes?: number;
+  /** Lista de tipos MIME permitidos (por defecto: image/jpeg, image/png, image/webp) */
+  allowedMimeTypes?: readonly string[];
+}
+
+export type DocumentImageUploadState =
+  | "uploading"
+  | "persisted"
+  | "error"
+  | "cancelled";
+
+/**
+ * Fase 3B.1: Registro interno de operación de carga administrado por el editor.
+ */
+export interface DocumentImageUploadRecord {
+  uploadId: string;
+  sessionId: string;
+  entityId?: string;
+  file: File;
+  state: DocumentImageUploadState;
+  progress: number;
+  error: Error | null;
+  abortController: AbortController;
+  result: DocumentImageUploadResult | null;
+  displaySrc?: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface DocumentSyncOptions {
   /**
    * Identificador único de la entidad (ej. news.id o category.id).
@@ -161,6 +235,18 @@ export interface DocumentEditorProps {
    */
   editorClassName?: string;
   /**
+   * Fase 3B.1: Adaptador inyectado por el consumidor para subida de imágenes a storage.
+   */
+  onImageUpload?: DocumentImageUploadHandler;
+  /**
+   * Fase 3B.1: Notificación opcional ante fallos durante la carga de imágenes.
+   */
+  onImageUploadError?: (error: Error, file: File, uploadId: string) => void;
+  /**
+   * Fase 3B.1: Opciones de validación de archivos de imagen (tamaño máximo, formatos).
+   */
+  imageUploadOptions?: DocumentImageUploadOptions;
+  /**
    * Referencia imperativa tipada.
    */
   editorRef?: React.Ref<DocumentEditorRef>;
@@ -205,4 +291,43 @@ export interface DocumentEditorRef {
   getAcknowledgedRevision: () => number;
   /** Retorna el identificador unívoco de la sesión documental activa */
   getSessionId: () => string;
+  /**
+   * Fase 3B.1: Comprueba si existen operaciones de carga de imágenes en curso.
+   */
+  hasPendingUploads: () => boolean;
+  /**
+   * Fase 3B.1: Retorna la cantidad de operaciones de carga de imágenes actualmente activas.
+   */
+  getPendingUploadsCount: () => number;
+  /**
+   * Fase 3B.1: Comprueba si existen cargas que concluyeron con error y no han sido resueltas.
+   */
+  hasUploadErrors: () => boolean;
+  /**
+   * Fase 3B.1: Guarda de guardado. Retorna true únicamente cuando no existen cargas pendientes
+   * ni errores de carga activos en el documento.
+   */
+  isDocumentReadyForSave: () => boolean;
+  /**
+   * Fase 3B.1: Inicia una operación de carga de imagen administrada por el editor.
+   * Inserta un nodo documental transitorio, coordina con el adaptador y resuelve a URL persistente.
+   */
+  uploadImage: (file: File) => Promise<DocumentImageUploadResult | null>;
+  /**
+   * Fase 3B.1.1: Reintenta la carga de una imagen previamente fallida o cancelada utilizando
+   * el archivo original conservado en memoria, actualizando el nodo in-situ si permanece en el documento.
+   */
+  retryImageUpload: (uploadId: string) => Promise<DocumentImageUploadResult | null>;
+  /**
+   * Fase 3B.1: Cancela cooperativamente una operación de carga mediante su uploadId.
+   */
+  cancelImageUpload: (uploadId: string) => boolean;
+  /**
+   * Fase 3B.1: Cancela todas las operaciones de carga activas de la sesión actual.
+   */
+  cancelAllImageUploads: () => void;
+  /**
+   * Fase 3B.1: Retorna la lista de registros de carga gestionados en la sesión.
+   */
+  getUploadRecords: () => DocumentImageUploadRecord[];
 }

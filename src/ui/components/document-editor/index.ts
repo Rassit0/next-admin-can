@@ -2,7 +2,11 @@
 // NÚCLEO DOCUMENTAL REUTILIZABLE: src/ui/components/document-editor/
 // ============================================================================
 
-export { DocumentEditor } from "./DocumentEditor";
+export {
+  DocumentEditor,
+  sanitizeNodeRecursive,
+  sanitizeDocForPersistence,
+} from "./DocumentEditor";
 
 export { DocumentTopRibbon, type DocumentTopRibbonProps } from "./DocumentTopRibbon";
 
@@ -19,6 +23,7 @@ export {
   type TextNode,
   type DocumentImageAttrs,
   type DocumentImageNode,
+  type DocumentImageExecutionNode,
   type DocumentImageLayout,
   DOCUMENT_IMAGE_LAYOUTS,
   type DocumentMark,
@@ -35,9 +40,16 @@ export {
   isBulletListNode,
   isOrderedListNode,
   isDocumentImageNode,
+  isDocumentImageExecutionNode,
+  validateDocumentImagesRecursively,
   isValidImageSrc,
   isValidPersistentImageSrc,
   isValidDisplayImageSrc,
+  SUPPORTED_IMAGE_MIME_TYPES,
+  type SupportedImageMimeType,
+  DEFAULT_MAX_IMAGE_FILE_SIZE,
+  type ImageFileValidationResult,
+  validateImageFile,
 } from "./types/document-schema";
 
 export {
@@ -55,6 +67,12 @@ export {
   type DocumentSyncOptions,
   type DocumentEditorProps,
   type DocumentEditorRef,
+  type DocumentImageUploadContext,
+  type DocumentImageUploadResult,
+  type DocumentImageUploadHandler,
+  type DocumentImageUploadOptions,
+  type DocumentImageUploadState,
+  type DocumentImageUploadRecord,
 } from "./types/editor-api";
 
 export {

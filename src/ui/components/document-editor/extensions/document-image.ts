@@ -6,6 +6,7 @@ import {
   type DocumentImageLayout,
   DOCUMENT_IMAGE_LAYOUTS,
   isValidPersistentImageSrc,
+  isValidDisplayImageSrc,
 } from "../types/document-schema";
 
 export interface DocumentImageOptions {
@@ -34,6 +35,39 @@ declare module "@tiptap/core" {
        * Si se actualiza `src`, exige que la nueva URL sea persistente válida.
        */
       updateDocumentImage: (attrs: Partial<DocumentImageAttrs>) => ReturnType;
+      /**
+       * Fase 3B.1: Inserta un nodo de imagen en estado transitorio con previsualización temporal
+       * y vinculación por `uploadId`.
+       */
+      insertTransientDocumentImage: (attrs: {
+        uploadId: string;
+        displaySrc: string;
+        alt?: string | null;
+        caption?: string | null;
+        width?: string | number | null;
+        height?: string | number | null;
+        layout?: DocumentImageLayout;
+      }) => ReturnType;
+      /**
+       * Fase 3B.1: Resuelve la carga de una imagen asignando su URL persistente canónica y
+       * eliminando los atributos transitorios (displaySrc y uploadId) sin generar una entrada
+       * independiente en el historial Undo/Redo.
+       */
+      resolveDocumentImageUpload: (
+        uploadId: string,
+        result: {
+          src: string;
+          assetId?: string | null;
+          width?: string | number | null;
+          height?: string | number | null;
+          alt?: string | null;
+          caption?: string | null;
+        },
+      ) => ReturnType;
+      /**
+       * Fase 3B.1: Cancela o remueve un nodo documental transitorio asociado a un uploadId.
+       */
+      cancelDocumentImageUploadNode: (uploadId: string) => ReturnType;
     };
   }
 }
@@ -67,6 +101,10 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
         },
       },
       displaySrc: {
+        default: null,
+        parseHTML: () => null,
+      },
+      uploadId: {
         default: null,
         parseHTML: () => null,
       },
@@ -403,6 +441,178 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
             };
             tr.setNodeMarkup(imagePos, undefined, newAttrs);
           }
+          return true;
+        },
+
+      insertTransientDocumentImage:
+        (attrs) =>
+        ({ tr, state, dispatch }) => {
+          if (!attrs.uploadId || !isValidDisplayImageSrc(attrs.displaySrc)) {
+            return false;
+          }
+
+          const { schema, selection } = state;
+          const nodeType = schema.nodes.documentImage;
+          if (!nodeType) return false;
+
+          const resolvedLayout =
+            attrs.layout && VALID_LAYOUT_SET.has(attrs.layout) ? attrs.layout : "block-center";
+
+          const imageNode = nodeType.create({
+            src: "",
+            displaySrc: attrs.displaySrc,
+            uploadId: attrs.uploadId,
+            assetId: null,
+            alt: attrs.alt ?? null,
+            caption: attrs.caption ?? null,
+            width: attrs.width ?? null,
+            height: attrs.height ?? null,
+            layout: resolvedLayout,
+          });
+
+          if (!dispatch) return true;
+
+          const { $from } = selection;
+          const currentBlock = $from.parent;
+          const isInsideEmptyParagraph =
+            currentBlock.type.name === "paragraph" && currentBlock.content.size === 0;
+
+          if (isInsideEmptyParagraph) {
+            const start = $from.before($from.depth);
+            const end = $from.after($from.depth);
+            tr.replaceWith(start, end, imageNode);
+
+            const newPos = start + imageNode.nodeSize;
+            if (newPos >= tr.doc.content.size) {
+              const p = schema.nodes.paragraph.create();
+              tr.insert(newPos, p);
+              tr.setSelection(Selection.near(tr.doc.resolve(newPos + 1)));
+            } else {
+              tr.setSelection(Selection.near(tr.doc.resolve(newPos)));
+            }
+            return true;
+          }
+
+          if (!selection.empty) {
+            tr.deleteSelection();
+          }
+
+          const insertPos = tr.selection.from;
+          const $pos = tr.doc.resolve(insertPos);
+
+          if ($pos.parent.isTextblock) {
+            const atStart = $pos.parentOffset === 0;
+            const atEnd = $pos.parentOffset === $pos.parent.content.size;
+
+            if (atStart) {
+              const before = $pos.before($pos.depth);
+              tr.insert(before, imageNode);
+            } else if (atEnd) {
+              const after = $pos.after($pos.depth);
+              tr.insert(after, imageNode);
+              const afterImage = after + imageNode.nodeSize;
+              if (afterImage >= tr.doc.content.size) {
+                const p = schema.nodes.paragraph.create();
+                tr.insert(afterImage, p);
+                tr.setSelection(Selection.near(tr.doc.resolve(afterImage + 1)));
+              } else {
+                tr.setSelection(Selection.near(tr.doc.resolve(afterImage)));
+              }
+            } else {
+              const splitPos = $pos.pos;
+              tr.split(splitPos);
+              tr.insert(splitPos + 1, imageNode);
+              tr.setSelection(Selection.near(tr.doc.resolve(splitPos + 1 + imageNode.nodeSize)));
+            }
+          } else {
+            tr.replaceSelectionWith(imageNode);
+            const afterImage = tr.selection.to;
+            if (afterImage >= tr.doc.content.size) {
+              const p = schema.nodes.paragraph.create();
+              tr.insert(afterImage, p);
+              tr.setSelection(Selection.near(tr.doc.resolve(afterImage + 1)));
+            }
+          }
+
+          tr.setMeta("documentImageTransientInserted", attrs.uploadId);
+          return true;
+        },
+
+      resolveDocumentImageUpload:
+        (uploadId, result) =>
+        ({ tr, state, dispatch }) => {
+          if (!uploadId || !result || !isValidPersistentImageSrc(result.src)) {
+            return false;
+          }
+
+          let foundPos: number | null = null;
+          let targetNode: PMNode | null = null;
+
+          state.doc.descendants((node, pos) => {
+            if (foundPos !== null) return false;
+            if (node.type.name === "documentImage" && node.attrs.uploadId === uploadId) {
+              foundPos = pos;
+              targetNode = node;
+              return false;
+            }
+            return true;
+          });
+
+          if (foundPos === null || !targetNode) {
+            return false;
+          }
+
+          if (dispatch) {
+            const currentAttrs = (targetNode as PMNode).attrs as DocumentImageAttrs;
+            const updatedAttrs: DocumentImageAttrs = {
+              ...currentAttrs,
+              src: result.src,
+              assetId: result.assetId !== undefined ? result.assetId : currentAttrs.assetId,
+              width: result.width !== undefined ? result.width : currentAttrs.width,
+              height: result.height !== undefined ? result.height : currentAttrs.height,
+              alt: result.alt !== undefined ? result.alt : currentAttrs.alt,
+              caption: result.caption !== undefined ? result.caption : currentAttrs.caption,
+              displaySrc: null,
+              uploadId: null,
+            };
+
+            tr.setNodeMarkup(foundPos, undefined, updatedAttrs);
+            // Evitar que la resolución asíncrona de carga contamine el historial Undo/Redo del usuario
+            tr.setMeta("addToHistory", false);
+            tr.setMeta("documentImageResolved", uploadId);
+          }
+
+          return true;
+        },
+
+      cancelDocumentImageUploadNode:
+        (uploadId) =>
+        ({ tr, state, dispatch }) => {
+          if (!uploadId) return false;
+
+          let foundPos: number | null = null;
+          let targetNode: PMNode | null = null;
+
+          state.doc.descendants((node, pos) => {
+            if (foundPos !== null) return false;
+            if (node.type.name === "documentImage" && node.attrs.uploadId === uploadId) {
+              foundPos = pos;
+              targetNode = node;
+              return false;
+            }
+            return true;
+          });
+
+          if (foundPos === null || !targetNode) {
+            return false;
+          }
+
+          if (dispatch) {
+            tr.delete(foundPos, foundPos + (targetNode as PMNode).nodeSize);
+            tr.setMeta("addToHistory", false);
+            tr.setMeta("documentImageCancelled", uploadId);
+          }
+
           return true;
         },
     };
