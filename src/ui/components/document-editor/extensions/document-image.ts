@@ -1,6 +1,12 @@
 import { Node, mergeAttributes } from "@tiptap/core";
 import { NodeSelection, Selection } from "@tiptap/pm/state";
 import type { Node as PMNode } from "@tiptap/pm/model";
+import { ReactNodeViewRenderer } from "@tiptap/react";
+import { DocumentImageView } from "../DocumentImageView";
+import type {
+  DocumentImageUploadRecord,
+  DocumentImageUploadResult,
+} from "../types/editor-api";
 import {
   type DocumentImageAttrs,
   type DocumentImageLayout,
@@ -68,6 +74,11 @@ declare module "@tiptap/core" {
        * Fase 3B.1: Cancela o remueve un nodo documental transitorio asociado a un uploadId.
        */
       cancelDocumentImageUploadNode: (uploadId: string) => ReturnType;
+      /**
+       * Mueve un nodo documental de imagen existente desde una posición a otra dentro del documento,
+       * preservando íntegramente todos sus atributos y generando un único paso atómico de Undo/Redo.
+       */
+      moveDocumentImage: (fromPos: number, toPos: number) => ReturnType;
     };
   }
 }
@@ -86,6 +97,34 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
       allowBase64: true,
       HTMLAttributes: {},
     };
+  },
+
+  addStorage() {
+    return {
+      getUploadRecord: undefined as
+        | ((id: string) => DocumentImageUploadRecord | undefined)
+        | undefined,
+      retryUpload: undefined as
+        | ((id: string) => Promise<DocumentImageUploadResult | null>)
+        | undefined,
+      cancelUpload: undefined as ((id: string) => boolean) | undefined,
+      uploadImage: undefined as
+        | ((file: File) => Promise<DocumentImageUploadResult | null>)
+        | undefined,
+      uploadAssetFile: undefined as
+        | ((file: File) => Promise<DocumentImageUploadResult>)
+        | undefined,
+      subscribe: undefined as
+        | ((id: string, cb: (r: DocumentImageUploadRecord) => void) => () => void)
+        | undefined,
+      notify: undefined as
+        | ((id: string, r: DocumentImageUploadRecord) => void)
+        | undefined,
+    };
+  },
+
+  addNodeView() {
+    return ReactNodeViewRenderer(DocumentImageView);
   },
 
   addAttributes() {
@@ -611,6 +650,39 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
             tr.delete(foundPos, foundPos + (targetNode as PMNode).nodeSize);
             tr.setMeta("addToHistory", false);
             tr.setMeta("documentImageCancelled", uploadId);
+          }
+
+          return true;
+        },
+
+      moveDocumentImage:
+        (fromPos, toPos) =>
+        ({ tr, state, dispatch }) => {
+          if (fromPos < 0 || toPos < 0) return false;
+          const node = state.doc.nodeAt(fromPos);
+          if (!node || node.type.name !== "documentImage") {
+            return false;
+          }
+          if (fromPos === toPos || toPos === fromPos + node.nodeSize) {
+            return false;
+          }
+
+          if (dispatch) {
+            tr.delete(fromPos, fromPos + node.nodeSize);
+            const mappedToPos = tr.mapping.map(toPos);
+            tr.insert(mappedToPos, node);
+
+            // Si la imagen quedó al final del documento, asegurar párrafo para continuidad
+            const afterImage = mappedToPos + node.nodeSize;
+            if (afterImage >= tr.doc.content.size) {
+              const p = state.schema.nodes.paragraph?.create();
+              if (p) {
+                tr.insert(afterImage, p);
+              }
+            }
+
+            tr.setSelection(NodeSelection.create(tr.doc, mappedToPos));
+            tr.setMeta("documentImageMoved", { from: fromPos, to: mappedToPos });
           }
 
           return true;

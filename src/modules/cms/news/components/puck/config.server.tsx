@@ -34,6 +34,7 @@ type NewsBlockProps = {
     alignment?: "flex-start" | "center" | "flex-end";
     verticalAlignment?: "flex-start" | "center" | "flex-end";
     radius?: "0px" | "8px" | "16px" | "24px" | "100%";
+    layout?: "block-center" | "full-width" | "float-left" | "float-right";
   };
   TextImage: {
     text: string;
@@ -61,7 +62,9 @@ type NewsBlockProps = {
   };
   Quote: { quote: string; author?: string };
   Gallery: {
-    columns?: 1 | 2 | 3 | 4 | "1" | "2" | "3" | "4";
+    columns?: 1 | 2 | 3 | 4 | "1" | "2" | "3" | "4" | "mosaic" | "strip" | string | number;
+    layout?: "grid" | "mosaic" | "strip" | string;
+    gap?: "compact" | "medium" | "wide" | string;
     images: { 
       assetId: string; 
       alt: string; 
@@ -73,7 +76,7 @@ type NewsBlockProps = {
       radius?: "0px" | "8px" | "16px" | "24px" | "100%";
     }[];
   };
-  Divider: {};
+  Divider: Record<string, never>;
 };
 
 export const serverConfig: Config<NewsBlockProps> = {
@@ -107,8 +110,15 @@ export const serverConfig: Config<NewsBlockProps> = {
       render: ({ quote, author }) => <QuoteBlock quote={quote} author={author} />,
     },
     Gallery: {
-      render: ({ images, columns }) => {
-        return <GalleryBlock images={images} columns={columns || 2} />;
+      render: ({ images, columns, layout, gap }) => {
+        return (
+          <GalleryBlock
+            images={images}
+            columns={columns || 2}
+            layout={layout}
+            gap={gap}
+          />
+        );
       },
     },
     Divider: {

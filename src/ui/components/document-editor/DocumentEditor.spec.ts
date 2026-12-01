@@ -2,16 +2,24 @@
  * @jest-environment jsdom
  */
 import React from "react";
-import { render, act } from "@testing-library/react";
+import { render, act, fireEvent } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import {
   DocumentEditor,
+  DocumentBubbleToolbar,
   type DocumentEditorRef,
   type DocumentChangeEvent,
   type DocumentConflictEvent,
   type DocumentSaveAcknowledgement,
   isDocumentJSON,
   type DocumentJSON,
+  type DocumentRootNode,
+  isValidLinkHref,
+  isBlockquoteNode,
+  isHorizontalRuleNode,
+  isParagraphNode,
+  isLinkMark,
+  sanitizeDocForPersistence,
 } from "./index";
 
 // Polyfill básico de geometría DOM para ProseMirror en JSDOM
@@ -1010,5 +1018,429 @@ describe("DocumentEditor — Fase 1.1: Estabilización del Núcleo Reutilizable"
     const nestedTypes = bulletList.content[0].content.map((c) => c.type);
     expect(nestedTypes).toContain("paragraph");
     expect(nestedTypes).toContain("orderedList");
+  });
+
+  describe("Fase A — Lienzo Editorial Continuo y Experiencia de Escritura", () => {
+    it("Prueba A.1 — Renderizado estructural del workbench exterior y la superficie central (Canvas Sheet)", () => {
+      const ref = React.createRef<DocumentEditorRef>();
+      const { container } = render(
+        React.createElement(DocumentEditor, {
+          editorRef: ref,
+          defaultValue: "<p>Contenido editorial en lienzo</p>",
+          className: "custom-editor-wrapper",
+        }),
+      );
+
+      // 1. Contenedor raíz con clase estructural
+      const root = container.querySelector(".document-editor-root");
+      expect(root).not.toBeNull();
+      expect(root?.classList.contains("custom-editor-wrapper")).toBe(true);
+
+      // 2. Workbench exterior con scroll vertical
+      const workbench = container.querySelector('[data-testid="document-workbench"]');
+      expect(workbench).not.toBeNull();
+      expect(workbench?.classList.contains("document-workbench")).toBe(true);
+      expect(workbench?.classList.contains("overflow-y-auto")).toBe(true);
+
+      // 3. Superficie central (Canvas Sheet) con ancho editorial acotado y centrado
+      const canvasSheet = container.querySelector('[data-testid="document-canvas-sheet"]');
+      expect(canvasSheet).not.toBeNull();
+      expect(canvasSheet?.classList.contains("document-canvas-sheet")).toBe(true);
+      expect(canvasSheet?.classList.contains("max-w-4xl")).toBe(true);
+      expect(canvasSheet?.classList.contains("mx-auto")).toBe(true);
+
+      // 4. ProseMirror con tipografía editorial inyectada
+      const prosemirror = container.querySelector(".ProseMirror");
+      expect(prosemirror).not.toBeNull();
+      expect(prosemirror?.classList.contains("document-editorial-body")).toBe(true);
+    });
+
+    it("Prueba A.2 — Integración del Ribbon superior: visible u oculto según configuración de toolbar", () => {
+      // 1. Con ribbon visible por defecto
+      const { container: c1 } = render(
+        React.createElement(DocumentEditor, {
+          defaultValue: "<p>Con ribbon</p>",
+          toolbar: { showRibbon: true },
+        }),
+      );
+      const toolbar1 = c1.querySelector('[role="toolbar"]');
+      expect(toolbar1).not.toBeNull();
+
+      // 2. Con ribbon deshabilitado
+      const { container: c2 } = render(
+        React.createElement(DocumentEditor, {
+          defaultValue: "<p>Sin ribbon</p>",
+          toolbar: { showRibbon: false },
+        }),
+      );
+      const toolbar2 = c2.querySelector('[role="toolbar"]');
+      expect(toolbar2).toBeNull();
+
+      // El workbench y canvas sheet siguen existiendo aún sin ribbon
+      expect(c2.querySelector('[data-testid="document-workbench"]')).not.toBeNull();
+      expect(c2.querySelector('[data-testid="document-canvas-sheet"]')).not.toBeNull();
+    });
+
+    it("Prueba A.3 — Interacción del workbench: Clic en el fondo del workbench transfiere foco al editor", () => {
+      const ref = React.createRef<DocumentEditorRef>();
+      const { container } = render(
+        React.createElement(DocumentEditor, {
+          editorRef: ref,
+          defaultValue: "<p>Texto de prueba para foco</p>",
+        }),
+      );
+
+      const workbench = container.querySelector('[data-testid="document-workbench"]') as HTMLElement;
+      expect(workbench).not.toBeNull();
+
+      // Disparar click en el fondo del workbench (target === currentTarget)
+      act(() => {
+        fireEvent.click(workbench);
+      });
+
+      // El editor debe ser enfocado y mantenerse editable
+      expect(ref.current?.isEditable()).toBe(true);
+    });
+
+    it("Prueba A.4 — Clic en la hoja (Canvas Sheet) no interfiere con selección ni eventos", () => {
+      const ref = React.createRef<DocumentEditorRef>();
+      const { container } = render(
+        React.createElement(DocumentEditor, {
+          editorRef: ref,
+          defaultValue: "<p>Texto en el lienzo central</p>",
+        }),
+      );
+
+      const canvasSheet = container.querySelector('[data-testid="document-canvas-sheet"]') as HTMLElement;
+      expect(canvasSheet).not.toBeNull();
+
+      act(() => {
+        fireEvent.click(canvasSheet);
+      });
+
+      expect(ref.current?.getHTML()).toContain("Texto en el lienzo central");
+    });
+
+    it("Prueba A.5 — Flujo continuo sin paginación: Múltiples párrafos y encabezados conviven en un único contenedor vertical", () => {
+      const ref = React.createRef<DocumentEditorRef>();
+      const { container } = render(
+        React.createElement(DocumentEditor, {
+          editorRef: ref,
+          defaultValue: "<h1>Título del Artículo</h1><p>Párrafo 1 de noticia</p><p>Párrafo 2 de noticia</p>",
+        }),
+      );
+
+      const canvasSheet = container.querySelector('[data-testid="document-canvas-sheet"]');
+      expect(canvasSheet).not.toBeNull();
+
+      // No existen contenedores de página ni saltos artificiales
+      expect(container.querySelectorAll(".page, .page-break, .sheet-page").length).toBe(0);
+
+      // Todos los bloques residen dentro de la misma raíz continua de ProseMirror
+      const prosemirror = canvasSheet?.querySelector(".ProseMirror");
+      expect(prosemirror?.querySelectorAll("p").length).toBe(2);
+      expect(prosemirror?.querySelectorAll("h1").length).toBe(1);
+    });
+  });
+
+  // ==========================================================================
+  // FASE B: Bubble Toolbar Contextual y Elementos Editoriales Básicos
+  // ==========================================================================
+  describe("Fase B: Bubble Toolbar Contextual y Elementos Editoriales Básicos", () => {
+    it("Prueba B.1 — Bubble Toolbar: Renderizado de controles con forceVisible y en DocumentEditor", () => {
+      // 1. Renderizado directo con forceVisible
+      const features = {
+        bold: true,
+        italic: true,
+        underline: true,
+        strike: true,
+        textColor: true,
+        textHighlight: true,
+        blockquote: true,
+        link: true,
+        clearFormat: true,
+      };
+      const { getByTestId } = render(
+        React.createElement(DocumentBubbleToolbar, {
+          editor: null,
+          features,
+          forceVisible: true,
+        }),
+      );
+
+      const toolbar = getByTestId("document-bubble-toolbar");
+      expect(toolbar).not.toBeNull();
+      expect(getByTestId("bubble-btn-bold")).not.toBeNull();
+      expect(getByTestId("bubble-btn-italic")).not.toBeNull();
+      expect(getByTestId("bubble-btn-underline")).not.toBeNull();
+      expect(getByTestId("bubble-btn-strike")).not.toBeNull();
+      expect(getByTestId("bubble-btn-color")).not.toBeNull();
+      expect(getByTestId("bubble-btn-highlight")).not.toBeNull();
+      expect(getByTestId("bubble-btn-blockquote")).not.toBeNull();
+      expect(getByTestId("bubble-btn-link")).not.toBeNull();
+      expect(getByTestId("bubble-btn-clear-format")).not.toBeNull();
+
+      // Comprobar onMouseDown previene pérdida de foco
+      const boldBtn = getByTestId("bubble-btn-bold");
+      const mousedownEvent = new MouseEvent("mousedown", { bubbles: true, cancelable: true });
+      fireEvent(boldBtn, mousedownEvent);
+      expect(mousedownEvent.defaultPrevented).toBe(true);
+
+      // 2. Renderizado condicional en DocumentEditor con bubbleMenu: false
+      const { container: cNoBubble } = render(
+        React.createElement(DocumentEditor, {
+          defaultValue: "<p>Sin bubble</p>",
+          features: { bubbleMenu: false },
+        }),
+      );
+      expect(cNoBubble.querySelector('[data-bubble-menu="true"]')).toBeNull();
+    });
+
+    it("Prueba B.2 — Enlaces editoriales: Validación de protocolo y atributos de seguridad", () => {
+      // 1. Validación exhaustiva de URLs
+      expect(isValidLinkHref("https://gestion360.com")).toBe(true);
+      expect(isValidLinkHref("http://can.gob.bo")).toBe(true);
+      expect(isValidLinkHref("mailto:contacto@can.org")).toBe(true);
+      expect(isValidLinkHref("tel:+59122345678")).toBe(true);
+      expect(isValidLinkHref("#seccion-1")).toBe(true);
+      expect(isValidLinkHref("/noticias/2026/11/comunicado")).toBe(true);
+      expect(isValidLinkHref("gestion360.com/noticias")).toBe(true);
+
+      // Protocolos peligrosos estrictamente bloqueados
+      expect(isValidLinkHref("javascript:alert(1)")).toBe(false);
+      expect(isValidLinkHref("javascript:void(0)")).toBe(false);
+      expect(isValidLinkHref("data:text/html,<script>alert(1)</script>")).toBe(false);
+      expect(isValidLinkHref("vbscript:msgbox(1)")).toBe(false);
+      expect(isValidLinkHref("file:///C:/Windows/System32")).toBe(false);
+      expect(isValidLinkHref("   ")).toBe(false);
+
+      // 2. Aplicación y atributos rel/target en el editor
+      const ref = React.createRef<DocumentEditorRef>();
+      render(
+        React.createElement(DocumentEditor, {
+          editorRef: ref,
+          defaultValue: "<p>Texto con enlace a portal</p>",
+        }),
+      );
+
+      const editor = ref.current?.getEditorInstance();
+      expect(editor).toBeDefined();
+
+      act(() => {
+        // Seleccionar la palabra "enlace" (pos 11 a 17)
+        editor?.commands.setTextSelection({ from: 11, to: 17 });
+        editor?.commands.setLink({ href: "https://gestion360.com" });
+      });
+
+      const html = ref.current?.getHTML() || "";
+      expect(html).toContain('href="https://gestion360.com"');
+      expect(html).toContain('target="_blank"');
+      expect(html).toContain('rel="noopener noreferrer"');
+
+      // Comprobar remoción del enlace manteniendo el texto
+      act(() => {
+        editor?.commands.setTextSelection({ from: 11, to: 17 });
+        editor?.commands.unsetLink();
+      });
+
+      const htmlSinLink = ref.current?.getHTML() || "";
+      expect(htmlSinLink).not.toContain('href="https://gestion360.com"');
+      expect(htmlSinLink).toContain("enlace");
+    });
+
+    it("Prueba B.3 — Seguridad Zero-Trust: Sanitización recursiva purga enlaces javascript:", () => {
+      const maliciousDoc: DocumentRootNode = {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [
+              {
+                type: "text",
+                text: "Enlace legítimo",
+                marks: [
+                  {
+                    type: "link",
+                    attrs: { href: "https://valido.com", target: "_blank", rel: "noopener noreferrer" },
+                  },
+                ],
+              },
+              {
+                type: "text",
+                text: "Enlace malicioso",
+                marks: [
+                  {
+                    type: "link",
+                    attrs: { href: "javascript:alert('pwned')", target: "_blank", rel: "noopener noreferrer" },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+
+      const sanitized = sanitizeDocForPersistence(maliciousDoc);
+      const paragraph = sanitized.content?.[0];
+      expect(paragraph && isParagraphNode(paragraph)).toBe(true);
+
+      if (paragraph && isParagraphNode(paragraph)) {
+        // El primer texto mantiene su enlace seguro
+        const safeText = paragraph.content?.[0];
+        expect(safeText && safeText.type === "text" && safeText.marks?.some(isLinkMark)).toBe(true);
+
+        // El segundo texto fue purgado del enlace javascript: pero conserva el texto
+        const cleanedText = paragraph.content?.[1];
+        expect(cleanedText && cleanedText.type === "text" && cleanedText.marks?.some(isLinkMark)).toBe(false);
+        expect(cleanedText?.text).toBe("Enlace malicioso");
+      }
+    });
+
+    it("Prueba B.4 — Citas editoriales (Blockquote): Toggle, tipografía, marcas internas y AST canónico", () => {
+      const ref = React.createRef<DocumentEditorRef>();
+      render(
+        React.createElement(DocumentEditor, {
+          editorRef: ref,
+          defaultValue: "<p>Declaración oficial del vocero</p>",
+        }),
+      );
+
+      const editor = ref.current?.getEditorInstance();
+      expect(editor).toBeDefined();
+
+      // Convertir párrafo en blockquote
+      act(() => {
+        editor?.commands.toggleBlockquote();
+      });
+
+      const html = ref.current?.getHTML() || "";
+      expect(html).toContain("<blockquote><p>Declaración oficial del vocero</p></blockquote>");
+
+      // Validar representación en DocumentJSON y type guard isBlockquoteNode
+      const json = ref.current?.getJSON() as DocumentJSON;
+      const bqNode = json.doc.content?.[0];
+      expect(isBlockquoteNode(bqNode)).toBe(true);
+
+      // Aplicar negrita dentro del blockquote
+      act(() => {
+        editor?.commands.setTextSelection({ from: 2, to: 13 });
+        editor?.commands.toggleBold();
+      });
+
+      const htmlBold = ref.current?.getHTML() || "";
+      expect(htmlBold).toContain("<blockquote><p><strong>Declaración</strong>");
+
+      // Revertir cita a párrafo
+      act(() => {
+        editor?.commands.toggleBlockquote();
+      });
+
+      const htmlReverted = ref.current?.getHTML() || "";
+      expect(htmlReverted).not.toContain("<blockquote>");
+      expect(htmlReverted).toContain("<p><strong>Declaración</strong>");
+    });
+
+    it("Prueba B.5 — Separadores temáticos (Horizontal Rule): Inserción, DOM y AST", () => {
+      const ref = React.createRef<DocumentEditorRef>();
+      render(
+        React.createElement(DocumentEditor, {
+          editorRef: ref,
+          defaultValue: "<p>Sección antes</p>",
+        }),
+      );
+
+      const editor = ref.current?.getEditorInstance();
+      expect(editor).toBeDefined();
+
+      act(() => {
+        editor?.commands.setHorizontalRule();
+      });
+
+      const html = ref.current?.getHTML() || "";
+      expect(html).toContain("<hr>");
+
+      const json = ref.current?.getJSON() as DocumentJSON;
+      const hrNode = json.doc.content?.find((node) => node.type === "horizontalRule");
+      expect(hrNode).toBeDefined();
+      expect(isHorizontalRuleNode(hrNode)).toBe(true);
+    });
+
+    it("Prueba B.6 — Top Ribbon: Controles integrados de Cita, Separador y Enlace editorial", () => {
+      const ref = React.createRef<DocumentEditorRef>();
+      const { container } = render(
+        React.createElement(DocumentEditor, {
+          editorRef: ref,
+          defaultValue: "<p>Párrafo de prueba para Ribbon</p>",
+        }),
+      );
+
+      // 1. Selector de tipo de bloque contiene opción "Cita en bloque"
+      const blockSelect = container.querySelector('select[aria-label="Tipo de bloque de texto"]') as HTMLSelectElement;
+      expect(blockSelect).not.toBeNull();
+      const bqOption = Array.from(blockSelect.options).find((o) => o.value === "blockquote");
+      expect(bqOption).toBeDefined();
+
+      // Cambiar a blockquote vía select
+      act(() => {
+        fireEvent.change(blockSelect, { target: { value: "blockquote" } });
+      });
+      expect(ref.current?.getHTML()).toContain("<blockquote>");
+
+      // 2. Botón de separador horizontal
+      const hrBtn = container.querySelector('button[aria-label="Línea horizontal divisoria"]') as HTMLButtonElement;
+      expect(hrBtn).not.toBeNull();
+      act(() => {
+        fireEvent.click(hrBtn);
+      });
+      expect(ref.current?.getHTML()).toContain("<hr>");
+
+      // 3. Botón y popover de enlace
+      const linkBtn = container.querySelector('button[aria-label="Insertar o editar enlace"]') as HTMLButtonElement;
+      expect(linkBtn).not.toBeNull();
+      act(() => {
+        fireEvent.click(linkBtn);
+      });
+
+      // El popover de enlace debe abrirse
+      const linkInput = container.querySelector('input[placeholder="https://ejemplo.com o /ruta"]') as HTMLInputElement;
+      expect(linkInput).not.toBeNull();
+    });
+
+    it("Prueba B.7 — Fidelidad bidireccional (Round-Trip) de documento editorial complejo", () => {
+      const initialHTML =
+        '<h1>Noticia Principal</h1><p>Párrafo introductorio con <a href="https://ejemplo.com" target="_blank" rel="noopener noreferrer">enlace oficial</a>.</p><blockquote><p>Cita textual con <strong>énfasis relevante</strong>.</p></blockquote><hr><p>Párrafo de cierre después del separador.</p>';
+
+      const ref1 = React.createRef<DocumentEditorRef>();
+      render(
+        React.createElement(DocumentEditor, {
+          editorRef: ref1,
+          defaultValue: initialHTML,
+        }),
+      );
+
+      const jsonFrom1 = ref1.current?.getJSON() as DocumentJSON;
+      expect(jsonFrom1).toBeDefined();
+      expect(isDocumentJSON(jsonFrom1)).toBe(true);
+
+      // Renderizar un segundo editor cargando el DocumentJSON exportado del primero
+      const ref2 = React.createRef<DocumentEditorRef>();
+      render(
+        React.createElement(DocumentEditor, {
+          editorRef: ref2,
+          defaultValue: jsonFrom1,
+        }),
+      );
+
+      const htmlFrom2 = ref2.current?.getHTML() || "";
+      expect(htmlFrom2).toContain("<h1>Noticia Principal</h1>");
+      expect(htmlFrom2).toContain('href="https://ejemplo.com"');
+      expect(htmlFrom2).toContain("<blockquote><p>Cita textual con <strong>énfasis relevante</strong>.</p></blockquote>");
+      expect(htmlFrom2).toContain("<hr>");
+      expect(htmlFrom2).toContain("<p>Párrafo de cierre después del separador.</p>");
+
+      // La serialización final conserva el 100% de los elementos
+      const jsonFrom2 = ref2.current?.getJSON() as DocumentJSON;
+      expect(jsonFrom2.doc.content?.length).toBe(jsonFrom1.doc.content?.length);
+    });
   });
 });

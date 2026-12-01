@@ -6,9 +6,20 @@ export {
   DocumentEditor,
   sanitizeNodeRecursive,
   sanitizeDocForPersistence,
+  getPlainTextFromHTML,
 } from "./DocumentEditor";
 
-export { DocumentTopRibbon, type DocumentTopRibbonProps } from "./DocumentTopRibbon";
+export {
+  DocumentTopRibbon,
+  type DocumentTopRibbonProps,
+  type DocumentRibbonTab,
+} from "./DocumentTopRibbon";
+export { DocumentImageView } from "./DocumentImageView";
+export {
+  DocumentBubbleToolbar,
+  type DocumentBubbleToolbarProps,
+  documentBubbleMenuPluginKey,
+} from "./DocumentBubbleToolbar";
 
 export {
   type DocumentJSON,
@@ -20,6 +31,29 @@ export {
   type ListItemNode,
   type BulletListNode,
   type OrderedListNode,
+  type BlockquoteNode,
+  type HorizontalRuleNode,
+  type EditorialColumnsAttrs,
+  type EditorialColumnsRatio,
+  type EditorialColumnsGap,
+  type EditorialColumnNode,
+  type EditorialColumnsNode,
+  EDITORIAL_COLUMNS_RATIOS,
+  EDITORIAL_COLUMNS_GAPS,
+  type EditorialGalleryAttrs,
+  type EditorialGalleryItem,
+  type EditorialGalleryLayout,
+  type EditorialGalleryMosaicVariant,
+  type EditorialGalleryGap,
+  type EditorialGalleryImageFit,
+  type EditorialGalleryFocalPreset,
+  type EditorialGalleryImagePresentation,
+  type EditorialGalleryNode,
+  EDITORIAL_GALLERY_LAYOUTS,
+  EDITORIAL_GALLERY_MOSAIC_VARIANTS,
+  EDITORIAL_GALLERY_GAPS,
+  EDITORIAL_GALLERY_IMAGE_FITS,
+  MAX_EDITORIAL_GALLERY_IMAGES,
   type TextNode,
   type DocumentImageAttrs,
   type DocumentImageNode,
@@ -33,15 +67,24 @@ export {
   type StrikeMark,
   type TextColorMark,
   type TextHighlightMark,
+  type LinkMark,
   type TextAlignment,
   isDocumentJSON,
   isHeadingNode,
   isParagraphNode,
   isBulletListNode,
   isOrderedListNode,
+  isBlockquoteNode,
+  isHorizontalRuleNode,
+  isEditorialColumnsNode,
+  isEditorialColumnNode,
+  isEditorialGalleryNode,
+  isLinkMark,
+  isValidLinkHref,
   isDocumentImageNode,
   isDocumentImageExecutionNode,
   validateDocumentImagesRecursively,
+  validateDocumentNodesRecursively,
   isValidImageSrc,
   isValidPersistentImageSrc,
   isValidDisplayImageSrc,
@@ -81,10 +124,119 @@ export {
 } from "./config/profiles";
 
 export {
+  LivePreviewExtension,
+  type FormatPreviewSpec,
+  livePreviewPluginKey,
   LineHeightExtension,
   ParagraphSpacingExtension,
   IndentationExtension,
   DocumentImageExtension,
+  EditorialColumnsExtension,
+  EditorialColumnExtension,
+  EditorialGalleryExtension,
+  Blockquote,
+  HorizontalRule,
+  Link,
 } from "./extensions";
+export { EditorialColumnsView } from "./views/EditorialColumnsView";
+export { EditorialGalleryView } from "./views/EditorialGalleryView";
 
 export { computeContentHash } from "./utils/hash";
+
+export {
+  normalizeDocumentSource,
+} from "./normalizers/document-normalizer";
+
+export {
+  DocumentRenderer,
+  type DocumentRendererProps,
+  type DocumentGalleryClickPayload,
+  DocumentNodeRenderer,
+  type DocumentNodeRendererProps,
+  DocumentInlineRenderer,
+  type DocumentInlineRendererProps,
+} from "./renderer";
+
+export {
+  sanitizeDocumentHtml,
+  sanitizeDocumentInlineHtml,
+  sanitizeSafeLinkHref,
+  sanitizeSafeImageSrc,
+  sanitizeSafeColor,
+  isSanitizedHtml,
+  type SanitizedHtml,
+  DOCUMENT_ALLOWED_TAGS,
+  INLINE_PHRASING_TAGS,
+  DOCUMENT_ALLOWED_SCHEMES,
+  DOCUMENT_SANITIZER_OPTIONS,
+  INLINE_SANITIZER_OPTIONS,
+} from "./utils/document-sanitizer";
+
+export {
+  DEFAULT_GALLERY_IMAGE_PRESENTATION,
+  GALLERY_FOCAL_PRESETS,
+  clampFocalPercent,
+  parseGalleryImageFit,
+  parseFocalAxisValue,
+  resolveGalleryImagePresentation,
+  isDefaultGalleryImagePresentation,
+  getActiveFocalPreset,
+  getFocalPresetCoords,
+  serializePresentationToPuckFields,
+  getGalleryImageVisualStyles,
+  evaluatePresentationAfterReplace,
+  type GalleryImagePresentationSource,
+  type GalleryImageVisualStyles,
+} from "./utils/gallery-image-presentation";
+
+export {
+  DEFAULT_MOSAIC_VARIANT,
+  MOSAIC_VARIANT_OPTIONS,
+  isMosaicColumnsValue,
+  resolveMosaicVariant,
+  serializeMosaicColumns,
+  getGalleryGapClass,
+  getGalleryContainerClasses,
+  getGalleryItemClasses,
+} from "./utils/gallery-layout";
+
+export {
+  type DocumentSourceInput,
+  type DocumentSourceType,
+  type DocumentNormalizationDiagnostic,
+  type DiagnosticLevel,
+  type NormalizedMark,
+  type NormalizedMarkType,
+  type NormalizedMarkAttrs,
+  type NormalizedInlineNode,
+  type NormalizedParagraphAttrs,
+  type NormalizedHeadingAttrs,
+  type NormalizedImageAttrs,
+  type NormalizedColumnsAttrs,
+  type NormalizedGalleryImage,
+  type NormalizedGalleryAttrs,
+  type NormalizedQuoteAttrs,
+  type NormalizedListAttrs,
+  type NormalizedTableCellAttrs,
+  type NormalizedUnsupportedAttrs,
+  type NormalizedParagraphNode,
+  type NormalizedHeadingNode,
+  type NormalizedImageNode,
+  type NormalizedColumnNode,
+  type NormalizedColumnsNode,
+  type NormalizedGalleryNode,
+  type NormalizedQuoteNode,
+  type NormalizedListItemNode,
+  type NormalizedListNode,
+  type NormalizedDividerNode,
+  type NormalizedTableCellNode,
+  type NormalizedTableRowNode,
+  type NormalizedTableNode,
+  type NormalizedUnsupportedNode,
+  type NormalizedBlockNode,
+  type DocumentNodeType,
+  type NormalizedDocumentMetadata,
+  type NormalizedDocumentTree,
+  type NewsPayloadInput,
+} from "./types/document-renderer.types";
+

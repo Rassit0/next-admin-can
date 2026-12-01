@@ -37,11 +37,36 @@ export interface DocumentFeatures {
    * Fase 3A: Soporte para inserción y renderizado de imágenes documentales.
    */
   images?: boolean;
+  /**
+   * Fase B: Soporte para inserción y edición de enlaces hipertexto.
+   */
+  link?: boolean;
+  /**
+   * Fase B: Soporte para citas en bloque (blockquote).
+   */
+  blockquote?: boolean;
+  /**
+   * Fase B: Soporte para separadores horizontales (horizontalRule).
+   */
+  horizontalRule?: boolean;
+  /**
+   * Fase B: Habilitación de la barra flotante contextual (Bubble Toolbar).
+   */
+  bubbleMenu?: boolean;
+  /**
+   * Fase 4.2: Soporte para composiciones de 2 y 3 columnas editoriales.
+   */
+  columns?: boolean;
+  /**
+   * Fase 4.3: Soporte para galerías editoriales de imágenes múltiples.
+   */
+  gallery?: boolean;
 }
 
 export interface DocumentToolbarConfig {
   sticky?: boolean;
   showRibbon?: boolean;
+  showStatusBar?: boolean;
 }
 
 export interface DocumentKeyboardOptions {
@@ -250,9 +275,16 @@ export interface DocumentEditorProps {
    * Referencia imperativa tipada.
    */
   editorRef?: React.Ref<DocumentEditorRef>;
+  /**
+   * Fase B: Habilita o deshabilita la barra flotante contextual (Bubble Toolbar).
+   * Si no se especifica, se rige por la configuración del perfil activo.
+   */
+  bubbleMenu?: boolean;
 }
 
 export interface DocumentEditorRef {
+  /** Retorna la instancia subyacente de TipTap Editor para comandos avanzados o pruebas */
+  getEditorInstance: () => import("@tiptap/react").Editor | null;
   /** Coloca el foco de escritura al final del documento */
   focus: () => void;
   /** Obtiene el HTML actual serializado */

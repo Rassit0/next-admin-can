@@ -5,6 +5,8 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowLeft, Calendar, Clock, User, Tag } from "lucide-react";
 import type { PublicNewsDetail } from "@/modules/portal/news/actions/news.action";
+import { sanitizeDocumentHtml } from "@/ui/components/document-editor/utils/document-sanitizer";
+
 
 export function NewsDetailClient({ article }: { article: PublicNewsDetail }) {
   const publishDate = new Date(article.publishedAt);
@@ -83,7 +85,7 @@ export function NewsDetailClient({ article }: { article: PublicNewsDetail }) {
         <p className="text-xl font-500 leading-relaxed text-primary/80">
           {article.excerpt}
         </p>
-        <div dangerouslySetInnerHTML={{ __html: article.content }} />
+        <div dangerouslySetInnerHTML={{ __html: sanitizeDocumentHtml(article.content) }} />
       </motion.div>
 
       {/* Tags */}

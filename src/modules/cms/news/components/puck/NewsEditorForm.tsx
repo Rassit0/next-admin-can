@@ -1,7 +1,5 @@
 "use client";
-import { Puck, usePuck } from "@puckeditor/core";
-import "@puckeditor/core/puck.css";
-import "./puck-theme.css";
+
 import {
   useState,
   useEffect,
@@ -26,10 +24,33 @@ import { getNewsCategories, INewsCategory } from "@/modules/cms/news-categories"
 import { INews, NewsStatus } from "../../interfaces/news.interface";
 import { addNews } from "../../actions/add";
 import { editNews } from "../../actions/edit";
-import { cancelNewsUploadSession } from "../../actions/assets";
-import { createPuckConfig } from "./config.client";
-import { Maximize, Minimize, Eye, AlertTriangle } from "lucide-react";
+import { uploadNewsAsset, cancelNewsUploadSession } from "../../actions/assets";
+import {
+  Maximize,
+  Minimize,
+  Eye,
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  SlidersHorizontal,
+  Check,
+} from "lucide-react";
 import { NewsPreview } from "./NewsPreview";
+import { serverConfig } from "./config.server";
+import {
+  DocumentEditor,
+  MAX_EDITORIAL_GALLERY_IMAGES,
+} from "@/ui/components/document-editor";
+import type {
+  DocumentEditorRef,
+  DocumentImageUploadHandler,
+} from "@/ui/components/document-editor/types/editor-api";
+import type { DocumentChangeEvent } from "@/ui/components/document-editor/types/sync";
+import {
+  newsToDocumentEditorContent,
+  documentEditorToNewsPayload,
+  type NormalizedStructuredContent,
+} from "../../adapters/document-news-adapter";
 
 interface Props {
   mode: "create" | "edit";
@@ -44,91 +65,12 @@ type SaveStatus =
   | "Error"
   | "Sin cambios";
 
-interface StructuredBlock {
-  type: string;
-  props?: Record<string, unknown>;
-}
-
-interface NormalizedPuckData {
-  root: {
-    props: Record<string, unknown>;
-    [key: string]: unknown;
-  };
-  content: StructuredBlock[];
-  zones: Record<string, unknown>;
-}
-
 type ConfirmModalAction =
   | { type: "discard-content" }
   | { type: "discard-metadata" }
   | { type: "leave"; targetHref: string }
   | { type: "cancel-create"; targetHref: string }
   | null;
-
-const normalizePuckData = (raw: unknown): NormalizedPuckData => {
-  const safe =
-    raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
-  const rawRoot =
-    safe.root && typeof safe.root === "object"
-      ? (safe.root as Record<string, unknown>)
-      : {};
-  const rootProps =
-    rawRoot.props && typeof rawRoot.props === "object"
-      ? (rawRoot.props as Record<string, unknown>)
-      : {};
-
-  const rawContent = Array.isArray(safe.content) ? safe.content : [];
-  const content: StructuredBlock[] = rawContent.map((item) => {
-    if (!item || typeof item !== "object") {
-      return { type: "Unknown", props: {} };
-    }
-    const block = item as StructuredBlock;
-    const blockProps =
-      block.props && typeof block.props === "object" ? { ...block.props } : {};
-
-    if (block.type === "Gallery" && Array.isArray(blockProps.images)) {
-      blockProps.images = blockProps.images.map((img) => {
-        if (!img || typeof img !== "object") return img;
-        const imgObj = img as Record<string, unknown>;
-        return {
-          ...imgObj,
-          radius: imgObj.radius !== undefined ? imgObj.radius : "16px",
-        };
-      });
-    }
-
-    return {
-      ...block,
-      props: blockProps,
-    };
-  });
-
-  const rawZones =
-    safe.zones && typeof safe.zones === "object"
-      ? (safe.zones as Record<string, unknown>)
-      : {};
-
-  return {
-    root: {
-      ...rawRoot,
-      props: rootProps,
-    },
-    content,
-    zones: rawZones,
-  };
-};
-
-const serializeComparablePuckData = (raw: unknown): string => {
-  const norm = normalizePuckData(raw);
-  return JSON.stringify({
-    rootProps: norm.root.props || {},
-    content: norm.content.map((block) => ({
-      type: block.type,
-      props: block.props || {},
-    })),
-    zones: norm.zones || {},
-  });
-};
 
 const StatusIndicator = ({ status }: { status: SaveStatus }) => {
   if (status === "Guardado")
@@ -156,102 +98,48 @@ const StatusIndicator = ({ status }: { status: SaveStatus }) => {
   return null;
 };
 
-interface CreateActionsProps {
+interface EditorActionsProps {
+  mode: "create" | "edit";
   isSaving: boolean;
+  isSavingMetadata?: boolean;
   uploadingCount: number;
-  handleCreate: (data: unknown) => void;
-  handleCancel: () => void;
-  contentStatus: SaveStatus;
-  isFullscreen: boolean;
-  toggleFullscreen: () => void;
-  openPreview: () => void;
-}
-
-const CreateActions = ({
-  isSaving,
-  uploadingCount,
-  handleCreate,
-  handleCancel,
-  contentStatus,
-  isFullscreen,
-  toggleFullscreen,
-  openPreview,
-}: CreateActionsProps) => {
-  const { appState } = usePuck();
-  return (
-    <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-4">
-      <StatusIndicator status={contentStatus} />
-      <Button
-        variant="ghost"
-        size="sm"
-        onPress={toggleFullscreen}
-        className="min-w-10 px-2"
-        aria-label={
-          isFullscreen ? "Salir de pantalla completa" : "Pantalla completa"
-        }
-      >
-        {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
-      </Button>
-      <Button
-        variant="ghost"
-        size="sm"
-        onPress={openPreview}
-        className="min-w-10 px-2"
-      >
-        <Eye size={18} className="sm:hidden" />
-        <span className="hidden sm:inline">Vista previa</span>
-      </Button>
-      <Button
-        variant="secondary"
-        size="sm"
-        onPress={handleCancel}
-        isDisabled={isSaving}
-      >
-        Cancelar
-      </Button>
-      <Button
-        variant="primary"
-        size="sm"
-        onPress={() => handleCreate(appState.data)}
-        isDisabled={uploadingCount > 0 || isSaving}
-        isPending={isSaving}
-      >
-        {uploadingCount > 0 ? `Subiendo...` : "Crear"}
-      </Button>
-    </div>
-  );
-};
-
-interface EditActionsProps {
-  isSaving: boolean;
-  isSavingMetadata: boolean;
-  uploadingCount: number;
-  handleSave: (data: unknown) => void;
-  handleDiscard: () => void;
   contentDirty: boolean;
+  metadataDirty?: boolean;
   contentStatus: SaveStatus;
+  metadataStatus?: SaveStatus;
   isFullscreen: boolean;
   toggleFullscreen: () => void;
   openPreview: () => void;
+  onSaveContent: () => void;
+  onSaveMetadata?: () => void;
+  onSaveAll?: () => void;
+  onDiscardContent?: () => void;
+  onCancelCreate?: () => void;
 }
 
-const EditActions = ({
+const EditorActions = ({
+  mode,
   isSaving,
-  isSavingMetadata,
+  isSavingMetadata = false,
   uploadingCount,
-  handleSave,
-  handleDiscard,
   contentDirty,
+  metadataDirty = false,
   contentStatus,
   isFullscreen,
   toggleFullscreen,
   openPreview,
-}: EditActionsProps) => {
-  const { appState } = usePuck();
+  onSaveContent,
+  onSaveAll,
+  onDiscardContent,
+  onCancelCreate,
+}: EditorActionsProps) => {
   const isBusy = isSaving || isSavingMetadata;
+  const isBothDirty = contentDirty && metadataDirty;
+
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-4">
+    <div className="flex flex-wrap items-center justify-end gap-2 sm:gap-3">
       <StatusIndicator status={contentStatus} />
+
       <Button
         variant="ghost"
         size="sm"
@@ -263,40 +151,89 @@ const EditActions = ({
       >
         {isFullscreen ? <Minimize size={18} /> : <Maximize size={18} />}
       </Button>
+
       <Button
         variant="ghost"
         size="sm"
         onPress={openPreview}
         className="min-w-10 px-2"
+        aria-label="Vista previa"
       >
         <Eye size={18} className="sm:hidden" />
         <span className="hidden sm:inline">Vista previa</span>
       </Button>
-      <Button
-        variant="secondary"
-        size="sm"
-        onPress={handleDiscard}
-        isDisabled={!contentDirty || isBusy}
-      >
-        <span className="hidden sm:inline">Descartar cambios</span>
-        <span className="inline sm:hidden">Descartar</span>
-      </Button>
-      <Button
-        variant="primary"
-        size="sm"
-        onPress={() => handleSave(appState.data)}
-        isDisabled={!contentDirty || uploadingCount > 0 || isBusy}
-        isPending={isSaving}
-      >
-        {uploadingCount > 0 ? (
-          `Subiendo...`
-        ) : (
-          <>
-            <span className="hidden sm:inline">Guardar contenido</span>
-            <span className="inline sm:hidden">Guardar</span>
-          </>
-        )}
-      </Button>
+
+      {mode === "create" ? (
+        <>
+          <Button
+            variant="secondary"
+            size="sm"
+            onPress={onCancelCreate}
+            isDisabled={isSaving}
+          >
+            Cancelar
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            onPress={onSaveContent}
+            isDisabled={uploadingCount > 0 || isSaving}
+            isPending={isSaving}
+          >
+            {uploadingCount > 0 ? "Subiendo..." : "Crear Noticia"}
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button
+            variant="secondary"
+            size="sm"
+            onPress={onDiscardContent}
+            isDisabled={!contentDirty || isBusy}
+          >
+            <span className="hidden sm:inline">Descartar cambios</span>
+            <span className="inline sm:hidden">Descartar</span>
+          </Button>
+
+          {isBothDirty && onSaveAll && (
+            <Button
+              variant="primary"
+              size="sm"
+              onPress={onSaveAll}
+              isDisabled={uploadingCount > 0 || isBusy}
+              isPending={isBusy}
+              className="bg-emerald-600 hover:bg-emerald-700 text-white"
+            >
+              {uploadingCount > 0 ? (
+                "Subiendo..."
+              ) : (
+                <>
+                  <Check size={16} className="sm:mr-1" />
+                  <span className="hidden sm:inline">Guardar todo</span>
+                  <span className="inline sm:hidden">Todo</span>
+                </>
+              )}
+            </Button>
+          )}
+
+          <Button
+            variant={isBothDirty ? "secondary" : "primary"}
+            size="sm"
+            onPress={onSaveContent}
+            isDisabled={!contentDirty || uploadingCount > 0 || isBusy}
+            isPending={isSaving}
+          >
+            {uploadingCount > 0 ? (
+              "Subiendo..."
+            ) : (
+              <>
+                <span className="hidden sm:inline">Guardar contenido</span>
+                <span className="inline sm:hidden">Guardar</span>
+              </>
+            )}
+          </Button>
+        </>
+      )}
     </div>
   );
 };
@@ -309,7 +246,6 @@ export const NewsEditorForm = ({
   const router = useRouter();
 
   // Keep a stable uploadSessionId across the entire client editing session
-  // even if a Server Action revalidates tags on the parent server route.
   const [activeUploadSessionId] = useState(() => uploadSessionId);
   const [currentSlug, setCurrentSlug] = useState(initialData?.slug || "");
 
@@ -332,6 +268,8 @@ export const NewsEditorForm = ({
   const [coverUploaderKey, setCoverUploaderKey] = useState(0);
 
   const [categories, setCategories] = useState<INewsCategory[]>([]);
+  const [isMetadataExpanded, setIsMetadataExpanded] = useState(true);
+  const [isMetadataModalOpen, setIsMetadataModalOpen] = useState(false);
 
   // Metadata Baseline & Dirty State
   const [metadataBaseline, setMetadataBaseline] = useState({
@@ -356,30 +294,28 @@ export const NewsEditorForm = ({
     coverFiles.length > 0 ||
     coverUrl !== metadataBaseline.coverUrl;
 
-  // Puck Content State & Canonical Baseline
-  const initialNormalizedPuck = useMemo(
-    () =>
-      normalizePuckData(
-        initialData?.structuredContent && initialData.contentSchemaVersion === 1
-          ? initialData.structuredContent
-          : { content: [], root: { props: {} }, zones: {} },
-      ),
+  // DocumentEditor Content State & Adaptation
+  const documentEditorRef = useRef<DocumentEditorRef>(null);
+
+  const initialEditorState = useMemo(
+    () => newsToDocumentEditorContent(initialData),
     [initialData],
   );
 
-  const [contentBaselineObj, setContentBaselineObj] =
-    useState<NormalizedPuckData>(() => initialNormalizedPuck);
-  const [puckData, setPuckData] = useState<NormalizedPuckData>(
-    () => initialNormalizedPuck,
-  );
-  const [puckInstanceKey, setPuckInstanceKey] = useState(0);
+  const latestChangeEventRef = useRef<DocumentChangeEvent | null>(null);
+  const baselineHashRef = useRef<string>("");
 
+  const [editorResetKey, setEditorResetKey] = useState(0);
   const [contentDirty, setContentDirty] = useState(false);
   const [contentStatus, setContentStatus] = useState<SaveStatus>(
     mode === "create" ? "Sin cambios" : "Guardado",
   );
 
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [previewData, setPreviewData] = useState<{
+    html: string;
+    structured: NormalizedStructuredContent;
+  } | null>(null);
   const [confirmModal, setConfirmModal] = useState<ConfirmModalAction>(null);
 
   // Uploading and Saving states
@@ -394,31 +330,66 @@ export const NewsEditorForm = ({
   const hasHistoryGuardRef = useRef(false);
   const isPoppingGuardRef = useRef(false);
 
-  const baselineComparableStr = useMemo(
-    () => serializeComparablePuckData(contentBaselineObj),
-    [contentBaselineObj],
+  const addUploading = useCallback(() => setUploadingCount((c) => c + 1), []);
+  const removeUploading = useCallback(
+    () => setUploadingCount((c) => Math.max(0, c - 1)),
+    [],
   );
 
-  const handlePuckChange = useCallback(
-    (data: unknown) => {
-      const normalized = normalizePuckData(data);
-      setPuckData(normalized);
-      const currentComparableStr = serializeComparablePuckData(normalized);
+  // Event handler for DocumentEditor changes
+  const handleEditorChange = useCallback(
+    (event: DocumentChangeEvent) => {
+      latestChangeEventRef.current = event;
 
-      if (currentComparableStr !== baselineComparableStr) {
-        setContentDirty(true);
-        setContentStatus((prev) =>
-          prev === "Guardando..." ? prev : "Cambios sin guardar",
-        );
-      } else {
-        setContentDirty(false);
-        setContentStatus((prev) => {
-          if (prev === "Guardando...") return prev;
-          return mode === "create" ? "Sin cambios" : "Guardado";
-        });
+      // On initial mount or first transaction, capture initial hash baseline
+      if (!baselineHashRef.current) {
+        baselineHashRef.current = event.contentHash;
+        return;
+      }
+
+      const isChanged = event.contentHash !== baselineHashRef.current;
+      setContentDirty(isChanged);
+      setContentStatus((prev) => {
+        if (prev === "Guardando...") return prev;
+        if (isChanged) return "Cambios sin guardar";
+        return mode === "create" ? "Sin cambios" : "Guardado";
+      });
+    },
+    [mode],
+  );
+
+  // Image upload handler connected to backend assets service
+  const handleDocumentImageUpload: DocumentImageUploadHandler = useCallback(
+    async (file) => {
+      addUploading();
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("uploadSessionId", activeUploadSessionId);
+
+        const res = await uploadNewsAsset(activeUploadSessionId, formData);
+        if (res?.error || !res?.data) {
+          const msg = res?.message || "Error al subir la imagen en el servidor";
+          toast.error(msg);
+          throw new Error(msg);
+        }
+
+        toast.success("Imagen subida correctamente");
+        return {
+          src: res.data.url,
+          assetId: res.data.id,
+          alt: file.name.replace(/\.[^/.]+$/, ""),
+        };
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "Error de red al subir imagen";
+        toast.error(message);
+        throw err;
+      } finally {
+        removeUploading();
       }
     },
-    [baselineComparableStr, mode],
+    [activeUploadSessionId, addUploading, removeUploading],
   );
 
   // Fullscreen mode
@@ -437,13 +408,19 @@ export const NewsEditorForm = ({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isFullscreen && !confirmModal && !isPreviewOpen) {
+      if (
+        e.key === "Escape" &&
+        isFullscreen &&
+        !confirmModal &&
+        !isPreviewOpen &&
+        !isMetadataModalOpen
+      ) {
         setIsFullscreen(false);
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isFullscreen, confirmModal, isPreviewOpen]);
+  }, [isFullscreen, confirmModal, isPreviewOpen, isMetadataModalOpen]);
 
   useEffect(() => {
     getNewsCategories().then((res) => {
@@ -453,7 +430,7 @@ export const NewsEditorForm = ({
     });
   }, []);
 
-  // Suprimir logs de "unhandledRejection: [object Event]" en el dev overlay de Next.js
+  // Suppress unhandledRejection: [object Event] on Next.js dev overlay
   useEffect(() => {
     if (process.env.NODE_ENV !== "development") return;
 
@@ -485,7 +462,7 @@ export const NewsEditorForm = ({
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [hasUnsavedChanges]);
 
-  // In-app link and ButtonBack navigation protection (Sidebar, Breadcrumbs, Header links, ButtonBack)
+  // In-app link and ButtonBack navigation protection
   useEffect(() => {
     if (!hasUnsavedChanges) return;
 
@@ -497,7 +474,10 @@ export const NewsEditorForm = ({
 
       e.preventDefault();
       e.stopPropagation();
-      if ("stopImmediatePropagation" in e && typeof e.stopImmediatePropagation === "function") {
+      if (
+        "stopImmediatePropagation" in e &&
+        typeof e.stopImmediatePropagation === "function"
+      ) {
         e.stopImmediatePropagation();
       }
       setConfirmModal({
@@ -564,17 +544,29 @@ export const NewsEditorForm = ({
     document.addEventListener("pointerdown", handleInterceptButtonBack, true);
     document.addEventListener("click", handleDocumentClick, true);
     return () => {
-      document.removeEventListener("pointerdown", handleInterceptButtonBack, true);
+      document.removeEventListener(
+        "pointerdown",
+        handleInterceptButtonBack,
+        true,
+      );
       document.removeEventListener("click", handleDocumentClick, true);
     };
   }, [hasUnsavedChanges, mode]);
 
-  // Browser back/forward button protection (popstate) when there are unsaved changes
+  // Browser popstate history guard
   useEffect(() => {
-    if (hasUnsavedChanges && !hasHistoryGuardRef.current && !isNavigatingAwayRef.current) {
+    if (
+      hasUnsavedChanges &&
+      !hasHistoryGuardRef.current &&
+      !isNavigatingAwayRef.current
+    ) {
       window.history.pushState(window.history.state, "", window.location.href);
       hasHistoryGuardRef.current = true;
-    } else if (!hasUnsavedChanges && hasHistoryGuardRef.current && !isNavigatingAwayRef.current) {
+    } else if (
+      !hasUnsavedChanges &&
+      hasHistoryGuardRef.current &&
+      !isNavigatingAwayRef.current
+    ) {
       hasHistoryGuardRef.current = false;
       isPoppingGuardRef.current = true;
       window.history.back();
@@ -607,7 +599,6 @@ export const NewsEditorForm = ({
     setCoverFiles(newFiles);
     setMetadataSaveError(false);
     if (newFiles.length === 0 && coverFiles.length > 0) {
-      // Only clear if the user removed the newly selected file; keep existing coverUrl if untouched
       setCoverUrl(metadataBaseline.coverUrl);
     }
   };
@@ -633,24 +624,165 @@ export const NewsEditorForm = ({
     return payload;
   };
 
-  const handleCreateNews = async (data: unknown) => {
-    if (uploadingCount > 0) {
-      toast.error("Hay subidas de archivos en curso, por favor espere.");
-      return;
+  const validateDocumentImagesReadyForSave = (): boolean => {
+    if (uploadingCount > 0 || documentEditorRef.current?.hasPendingUploads()) {
+      toast.error("Hay subidas de archivos en curso, por favor espere a que finalicen.");
+      return false;
     }
+    if (
+      documentEditorRef.current?.hasUploadErrors() ||
+      (documentEditorRef.current && !documentEditorRef.current.isDocumentReadyForSave())
+    ) {
+      toast.error(
+        "Hay imágenes con errores de carga en el documento. Reintenta su carga o elimínalas antes de guardar la noticia.",
+      );
+      return false;
+    }
+
+    // Fase 4.2.1: Comprobar que las columnas editoriales cumplan las reglas de persistencia segura
+    const docJSON = documentEditorRef.current?.getJSON() || latestChangeEventRef.current?.json;
+    const contentList = docJSON?.doc?.content;
+    if (Array.isArray(contentList)) {
+      for (const block of contentList) {
+        if (block.type === "editorialColumns") {
+          const cols = (block.attrs as { columns?: number })?.columns === 3 ? 3 : 2;
+          let imgCount = 0;
+
+          const countImages = (node: { type?: string; content?: unknown[] }) => {
+            if (node.type === "documentImage") {
+              imgCount++;
+            }
+            if (Array.isArray(node.content)) {
+              for (const child of node.content) {
+                countImages(child as { type?: string; content?: unknown[] });
+              }
+            }
+          };
+
+          countImages(block as { type?: string; content?: unknown[] });
+
+          if (cols === 3 && imgCount > 0) {
+            toast.error(
+              "Las composiciones de 3 columnas solo admiten texto. Para usar imágenes, mantén 2 columnas (Imagen + Texto) o coloca la imagen fuera de las columnas.",
+            );
+            return false;
+          }
+
+          if (cols === 2 && imgCount > 1) {
+            toast.error(
+              `Una composición de 2 columnas admite como máximo una imagen combinada con texto. Tienes ${imgCount} imágenes en esta estructura. Sepáralas o colócalas fuera de las columnas antes de guardar.`,
+            );
+            return false;
+          }
+        }
+
+        // Fase 4.3 y 4.3.1: Validaciones preventivas de galerías editoriales
+        if (block.type === "editorialGallery") {
+          const galleryAttrs = block.attrs as unknown as { images?: Array<Record<string, unknown>> } | undefined;
+          const galImages = Array.isArray(galleryAttrs?.images) ? galleryAttrs.images : [];
+
+          if (galImages.length === 0) {
+            toast.error(
+              "Hay una galería editorial vacía en el documento. Agrega imágenes o elimina la galería antes de guardar.",
+            );
+            return false;
+          }
+
+          if (galImages.length > MAX_EDITORIAL_GALLERY_IMAGES) {
+            toast.error(
+              `Una galería editorial contiene ${galImages.length} imágenes, superando el límite máximo permitido de ${MAX_EDITORIAL_GALLERY_IMAGES}. Reduce la cantidad de imágenes antes de guardar.`,
+            );
+            return false;
+          }
+
+          for (const img of galImages) {
+            if (img?.status === "uploading" || img?.uploadId) {
+              toast.error(
+                "Hay imágenes de galería en proceso de subida. Por favor espera a que finalicen antes de guardar.",
+              );
+              return false;
+            }
+            if (img?.status === "error") {
+              toast.error(
+                "Hay imágenes con error en una galería editorial. Elimínalas o vuelve a subirlas antes de guardar.",
+              );
+              return false;
+            }
+            if (!img?.assetId || !img?.src) {
+              toast.error(
+                "Hay imágenes no resueltas en una galería. Asegúrate de que todas tengan un asset válido antes de guardar.",
+              );
+              return false;
+            }
+          }
+        }
+      }
+    }
+
+    return true;
+  };
+
+  const getCurrentStructuredPayload = (eventOverride?: DocumentChangeEvent | null) => {
+    const event = eventOverride !== undefined ? eventOverride : latestChangeEventRef.current;
+    if (event) {
+      return documentEditorToNewsPayload({
+        json: event.json,
+        html: event.html,
+      });
+    }
+
+    // Si aún no hubo transacciones de edición, leer el estado actual ya hidratado en DocumentEditor
+    const liveJson = documentEditorRef.current?.getJSON();
+    const liveHtml = documentEditorRef.current?.getHTML() || "";
+    if (liveJson) {
+      return documentEditorToNewsPayload({
+        json: liveJson,
+        html: liveHtml,
+      });
+    }
+
+    return documentEditorToNewsPayload({
+      json: {
+        schemaVersion: 1,
+        schemaType: "gestion360/document",
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        doc: { type: "doc", content: [] },
+      },
+      html: "",
+    });
+  };
+
+  const handleCreateNews = async () => {
+    if (!validateDocumentImagesReadyForSave()) return;
     if (!title.trim() || !excerpt.trim()) {
       toast.error("El título y extracto son obligatorios.");
       return;
     }
 
+    // Capturar la instantánea exacta que se persistirá
+    const savedEvent = latestChangeEventRef.current;
+    const savedHash = savedEvent?.contentHash || "";
+    const savedRevision = savedEvent?.localRevision ?? 0;
+
     setIsSavingCreate(true);
     setContentStatus("Guardando...");
-    const normalizedData = normalizePuckData(data);
+
+    const structuredPayload = getCurrentStructuredPayload(savedEvent);
     const payload = _buildMetadataPayload();
     payload.append("uploadSessionId", activeUploadSessionId);
-    payload.append("structuredContent", JSON.stringify(normalizedData));
-    payload.append("contentSchemaVersion", "1");
-    payload.append("content", "Derivado por backend");
+    payload.append(
+      "structuredContent",
+      JSON.stringify(structuredPayload.structuredContent),
+    );
+    payload.append(
+      "contentSchemaVersion",
+      String(structuredPayload.contentSchemaVersion),
+    );
+    payload.append(
+      "content",
+      structuredPayload.derivedPlainText || "Derivado por backend",
+    );
 
     const res = await addNews(payload);
     setIsSavingCreate(false);
@@ -662,8 +794,13 @@ export const NewsEditorForm = ({
     }
 
     isNavigatingAwayRef.current = true;
-    setContentBaselineObj(normalizedData);
-    setPuckData(normalizedData);
+    if (savedEvent) {
+      baselineHashRef.current = savedHash;
+      documentEditorRef.current?.acknowledgeSave({
+        entityId: res.data?.id || "new-news",
+        acknowledgedLocalRevision: savedRevision,
+      });
+    }
     setContentDirty(false);
     setContentStatus("Guardado");
     toast.success("Noticia creada correctamente");
@@ -730,21 +867,33 @@ export const NewsEditorForm = ({
     toast.success("Información general guardada correctamente");
   };
 
-  const handleSavePuckContent = async (data: unknown) => {
-    if (uploadingCount > 0) {
-      toast.error("Hay subidas de archivos en curso, por favor espere.");
-      return;
-    }
+  const handleSaveContent = async () => {
+    if (!validateDocumentImagesReadyForSave()) return;
     if (!initialData) return;
+
+    // Capturar la instantánea exacta que se persistirá
+    const savedEvent = latestChangeEventRef.current;
+    const savedHash = savedEvent?.contentHash || "";
+    const savedRevision = savedEvent?.localRevision ?? 0;
 
     setIsSavingContent(true);
     setContentStatus("Guardando...");
 
-    const normalizedToSave = normalizePuckData(data);
+    const structuredPayload = getCurrentStructuredPayload(savedEvent);
     const payload = new FormData();
     payload.append("uploadSessionId", activeUploadSessionId);
-    payload.append("structuredContent", JSON.stringify(normalizedToSave));
-    payload.append("contentSchemaVersion", "1");
+    payload.append(
+      "structuredContent",
+      JSON.stringify(structuredPayload.structuredContent),
+    );
+    payload.append(
+      "contentSchemaVersion",
+      String(structuredPayload.contentSchemaVersion),
+    );
+    payload.append(
+      "content",
+      structuredPayload.derivedPlainText || "Derivado por backend",
+    );
 
     const res = await editNews(initialData.id, currentSlug, payload);
     setIsSavingContent(false);
@@ -755,26 +904,157 @@ export const NewsEditorForm = ({
       return;
     }
 
-    setContentBaselineObj(normalizedToSave);
-    setPuckData(normalizedToSave);
-    setContentDirty(false);
-    setContentStatus("Guardado");
-    toast.success("Contenido guardado correctamente");
+    // Reconocer exactamente la revisión enviada (savedRevision), nunca una posterior
+    if (savedEvent) {
+      baselineHashRef.current = savedHash;
+      documentEditorRef.current?.acknowledgeSave({
+        entityId: initialData.id,
+        acknowledgedLocalRevision: savedRevision,
+      });
+    }
+
+    // Comprobar si el usuario escribió durante la espera de red
+    const currentHash = latestChangeEventRef.current?.contentHash || "";
+    const hasSubsequentEdits = currentHash !== savedHash;
+
+    if (hasSubsequentEdits) {
+      setContentDirty(true);
+      setContentStatus("Cambios sin guardar");
+    } else {
+      setContentDirty(false);
+      setContentStatus("Guardado");
+    }
+
+    toast.success("Contenido del artículo guardado correctamente");
   };
 
-  const handleRequestDiscardPuckChanges = () => {
+  const handleSaveAll = async () => {
+    if (isAnySaving || isSavingGeneral || isSavingContent || isSavingCreate) return;
+    if (uploadingCount > 0) {
+      toast.error("Hay subidas de archivos en curso, por favor espere.");
+      return;
+    }
+    if (metadataDirty && (!title.trim() || !excerpt.trim())) {
+      toast.error("El título y extracto son obligatorios.");
+      return;
+    }
+    if (contentDirty && !validateDocumentImagesReadyForSave()) {
+      return;
+    }
+
+    if (metadataDirty && contentDirty) {
+      setIsSavingGeneral(true);
+      setIsSavingContent(true);
+      setContentStatus("Guardando...");
+
+      try {
+        const metaPayload = _buildMetadataPayload();
+        const metaRes = await editNews(initialData!.id, currentSlug, metaPayload);
+        if (metaRes.error) {
+          setIsSavingGeneral(false);
+          setIsSavingContent(false);
+          setMetadataSaveError(true);
+          setContentStatus("Error");
+          toast.error(metaRes.message);
+          return;
+        }
+
+        const savedData = metaRes.data;
+        const nextCoverUrl =
+          savedData?.imageUrl !== undefined ? savedData.imageUrl || "" : coverUrl;
+        const nextPublishedAt = savedData?.publishedAt
+          ? new Date(savedData.publishedAt).toISOString().slice(0, 16)
+          : publishedAt;
+        if (savedData?.slug) setCurrentSlug(savedData.slug);
+        setCoverFiles([]);
+        setCoverUrl(nextCoverUrl);
+        setPublishedAt(nextPublishedAt);
+        setCoverUploaderKey((k) => k + 1);
+        setMetadataBaseline({
+          title,
+          excerpt,
+          categoryId,
+          authorName,
+          status,
+          publishedAt: nextPublishedAt,
+          coverUrl: nextCoverUrl,
+        });
+        setIsSavingGeneral(false);
+
+        const savedEvent = latestChangeEventRef.current;
+        const savedHash = savedEvent?.contentHash || "";
+        const savedRevision = savedEvent?.localRevision ?? 0;
+        const structuredPayload = getCurrentStructuredPayload(savedEvent);
+        const contentPayload = new FormData();
+        contentPayload.append("uploadSessionId", activeUploadSessionId);
+        contentPayload.append(
+          "structuredContent",
+          JSON.stringify(structuredPayload.structuredContent)
+        );
+        contentPayload.append(
+          "contentSchemaVersion",
+          String(structuredPayload.contentSchemaVersion)
+        );
+        contentPayload.append(
+          "content",
+          structuredPayload.derivedPlainText || "Derivado por backend"
+        );
+
+        const contentRes = await editNews(
+          initialData!.id,
+          savedData?.slug || currentSlug,
+          contentPayload
+        );
+        setIsSavingContent(false);
+        if (contentRes.error) {
+          setContentStatus("Error");
+          toast.error(contentRes.message);
+          return;
+        }
+
+        if (savedEvent) {
+          baselineHashRef.current = savedHash;
+          documentEditorRef.current?.acknowledgeSave({
+            entityId: initialData!.id,
+            acknowledgedLocalRevision: savedRevision,
+          });
+        }
+        const currentHash = latestChangeEventRef.current?.contentHash || "";
+        const hasSubsequentEdits = currentHash !== savedHash;
+
+        if (hasSubsequentEdits) {
+          setContentDirty(true);
+          setContentStatus("Cambios sin guardar");
+          toast.success("Metadatos guardados, pero el documento tiene modificaciones posteriores pendientes");
+        } else {
+          setContentDirty(false);
+          setContentStatus("Guardado");
+          toast.success("Noticia y contenido guardados correctamente");
+        }
+      } catch {
+        setIsSavingGeneral(false);
+        setIsSavingContent(false);
+        setContentStatus("Error");
+        toast.error("Ocurrió un error al guardar la noticia");
+      }
+    } else if (metadataDirty) {
+      await handleSaveMetadata();
+    } else if (contentDirty) {
+      await handleSaveContent();
+    }
+  };
+
+  const handleRequestDiscardContentChanges = () => {
     if (!contentDirty || isAnySaving) return;
     setConfirmModal({ type: "discard-content" });
   };
 
-  const executeDiscardPuckChanges = () => {
-    const restored = normalizePuckData(
-      JSON.parse(JSON.stringify(contentBaselineObj)),
-    );
-    setPuckData(restored);
+  const executeDiscardContentChanges = () => {
+    latestChangeEventRef.current = null;
+    baselineHashRef.current = "";
     setContentDirty(false);
     setContentStatus(mode === "create" ? "Sin cambios" : "Guardado");
-    setPuckInstanceKey((k) => k + 1);
+    setEditorResetKey((k) => k + 1);
     setConfirmModal(null);
     toast.success("Cambios descartados, se restauró el contenido guardado");
   };
@@ -835,27 +1115,10 @@ export const NewsEditorForm = ({
     if (shouldCancelSession) {
       await cancelNewsUploadSession(activeUploadSessionId);
     } else {
-      cancelNewsUploadSession(activeUploadSessionId).catch(() => { });
+      cancelNewsUploadSession(activeUploadSessionId).catch(() => {});
     }
     router.push(targetHref);
   };
-
-  const addUploading = useCallback(() => setUploadingCount((c) => c + 1), []);
-  const removeUploading = useCallback(
-    () => setUploadingCount((c) => Math.max(0, c - 1)),
-    [],
-  );
-
-  const config = useMemo(
-    () =>
-      createPuckConfig(
-        activeUploadSessionId,
-        addUploading,
-        removeUploading,
-        toast,
-      ),
-    [activeUploadSessionId, addUploading, removeUploading],
-  );
 
   const metadataStatus: SaveStatus = isSavingGeneral
     ? "Guardando..."
@@ -870,7 +1133,7 @@ export const NewsEditorForm = ({
   const handleConfirmModalAction = () => {
     if (!confirmModal) return;
     if (confirmModal.type === "discard-content") {
-      executeDiscardPuckChanges();
+      executeDiscardContentChanges();
       return;
     }
     if (confirmModal.type === "discard-metadata") {
@@ -917,229 +1180,370 @@ export const NewsEditorForm = ({
 
   const modalConfig = getConfirmModalText();
 
+  const handleOpenPreview = () => {
+    const structuredPayload = getCurrentStructuredPayload();
+    setPreviewData({
+      html: latestChangeEventRef.current?.html || "",
+      structured: structuredPayload.structuredContent,
+    });
+    setIsPreviewOpen(true);
+  };
+
   return (
     <div className="flex flex-col gap-6">
-      {/* SECCIÓN DATOS GENERALES */}
-      <div className="bg-default-soft p-6 rounded-2xl shadow-sm border border-default-200">
-        <div className="flex justify-between items-center mb-4">
-          <h2 className="text-xl font-bold">Información General</h2>
-          {mode === "edit" && <StatusIndicator status={metadataStatus} />}
-        </div>
-        <div className="grid grid-cols-1 gap-6">
-          <TextField isRequired variant="secondary">
-            <Label>Título</Label>
-            <Input
-              value={title}
-              onChange={(e) => {
-                setTitle(e.target.value);
-                setMetadataSaveError(false);
-              }}
-            />
-          </TextField>
+      {/* SECCIÓN DATOS GENERALES Y METADATOS COMPACTA */}
+      <div className="bg-default-soft rounded-2xl shadow-sm border border-default-200 overflow-hidden transition-all">
+        {/* Encabezado colapsable */}
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 p-4 sm:p-5 cursor-pointer select-none bg-default-100/50 hover:bg-default-100/80 transition-colors"
+          onClick={() => setIsMetadataExpanded(!isMetadataExpanded)}
+        >
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <SlidersHorizontal className="h-4 w-4 text-primary" />
+            <h2 className="font-bold text-base text-foreground">
+              Información General
+            </h2>
 
-          <TextField isRequired variant="secondary">
-            <Label>Extracto (Resumen)</Label>
-            <TextArea
-              value={excerpt}
-              onChange={(e) => {
-                setExcerpt(e.target.value);
-                setMetadataSaveError(false);
-              }}
-            />
-          </TextField>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Select
-              variant="secondary"
-              placeholder="Seleccione una categoría"
-              value={categoryId}
-              onChange={(key) => {
-                if (key) {
-                  setCategoryId(String(key));
-                  setMetadataSaveError(false);
-                }
-              }}
-            >
-              <Label>Categoría</Label>
-              <Select.Trigger>
-                <Select.Value />
-                <Select.Indicator />
-              </Select.Trigger>
-              <Select.Popover>
-                <ListBox items={categories}>
-                  {(cat) => (
-                    <ListBox.Item id={cat.id} textValue={cat.name}>
-                      {cat.name}
-                    </ListBox.Item>
-                  )}
-                </ListBox>
-              </Select.Popover>
-            </Select>
-
-            <TextField variant="secondary">
-              <Label>Autor</Label>
-              <Input
-                value={authorName}
-                onChange={(e) => {
-                  setAuthorName(e.target.value);
-                  setMetadataSaveError(false);
-                }}
-              />
-            </TextField>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Select
-              isRequired
-              variant="secondary"
-              value={status}
-              onChange={(key) => {
-                if (key) {
-                  setStatus(key as NewsStatus);
-                  setMetadataSaveError(false);
-                }
-              }}
-            >
-              <Label>Estado</Label>
-              <Select.Trigger>
-                <Select.Value />
-                <Select.Indicator />
-              </Select.Trigger>
-              <Select.Popover>
-                <ListBox>
-                  <ListBox.Item id="DRAFT" textValue="Borrador">
-                    Borrador
-                  </ListBox.Item>
-                  <ListBox.Item id="PUBLISHED" textValue="Publicado">
-                    Publicado
-                  </ListBox.Item>
-                  <ListBox.Item id="ARCHIVED" textValue="Archivado">
-                    Archivado
-                  </ListBox.Item>
-                </ListBox>
-              </Select.Popover>
-            </Select>
-
-            <TextField variant="secondary">
-              <Label>Fecha de Publicación (Opcional)</Label>
-              <Input
-                type="datetime-local"
-                value={publishedAt}
-                onChange={(e) => {
-                  setPublishedAt(e.target.value);
-                  setMetadataSaveError(false);
-                }}
-              />
-            </TextField>
-          </div>
-
-          <div className="flex flex-col gap-2">
-            <label className="text-sm font-medium">Portada</label>
-            <FileUploader
-              key={coverUploaderKey}
-              files={coverFiles}
-              onFilesChange={handleUploadImage}
-              maxFiles={1}
-              accept="image/jpeg, image/png, image/webp"
-              maxSizeMB={20}
-            />
-            {coverUrl && (
-              <div className="mt-2 text-sm text-success flex items-center justify-between">
-                <span>
-                  ✓ Imagen actual:{" "}
-                  {coverUrl.substring(coverUrl.lastIndexOf("/") + 1)}
+            {/* Badges de resumen compacto */}
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="rounded-full bg-default-200/70 px-2.5 py-0.5 font-medium text-foreground">
+                {categories.find((c) => c.id === categoryId)?.name || "Sin categoría"}
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 font-medium ${
+                  status === "PUBLISHED"
+                    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    : status === "ARCHIVED"
+                    ? "bg-default-200 text-default-700"
+                    : "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                }`}
+              >
+                {status === "PUBLISHED"
+                  ? "Publicado"
+                  : status === "ARCHIVED"
+                  ? "Archivado"
+                  : "Borrador"}
+              </span>
+              {coverUrl && (
+                <span className="rounded-full bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 px-2.5 py-0.5 font-medium">
+                  Con portada
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCoverUrl("");
+              )}
+              {metadataDirty && (
+                <span className="rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 px-2.5 py-0.5 font-medium flex items-center gap-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+                  Cambios sin guardar
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {mode === "edit" && <StatusIndicator status={metadataStatus} />}
+            <Button
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              aria-label={
+                isMetadataExpanded
+                  ? "Contraer metadatos"
+                  : "Expandir metadatos"
+              }
+              className="text-muted-foreground hover:text-foreground"
+            >
+              {isMetadataExpanded ? (
+                <ChevronUp size={18} />
+              ) : (
+                <ChevronDown size={18} />
+              )}
+            </Button>
+          </div>
+        </div>
+
+        {/* Contenido colapsable */}
+        {isMetadataExpanded && (
+          <div className="p-4 sm:p-6 border-t border-default-200 grid grid-cols-1 gap-6">
+            <TextField isRequired variant="secondary">
+              <Label>Título</Label>
+              <Input
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  setMetadataSaveError(false);
+                }}
+              />
+            </TextField>
+
+            <TextField isRequired variant="secondary">
+              <Label>Extracto (Resumen)</Label>
+              <TextArea
+                value={excerpt}
+                onChange={(e) => {
+                  setExcerpt(e.target.value);
+                  setMetadataSaveError(false);
+                }}
+              />
+            </TextField>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Select
+                variant="secondary"
+                placeholder="Seleccione una categoría"
+                value={categoryId}
+                onChange={(key) => {
+                  if (key) {
+                    setCategoryId(String(key));
+                    setMetadataSaveError(false);
+                  }
+                }}
+              >
+                <Label>Categoría</Label>
+                <Select.Trigger>
+                  <Select.Value />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <Select.Popover>
+                  <ListBox items={categories}>
+                    {(cat) => (
+                      <ListBox.Item id={cat.id} textValue={cat.name}>
+                        {cat.name}
+                      </ListBox.Item>
+                    )}
+                  </ListBox>
+                </Select.Popover>
+              </Select>
+
+              <TextField variant="secondary">
+                <Label>Autor</Label>
+                <Input
+                  value={authorName}
+                  onChange={(e) => {
+                    setAuthorName(e.target.value);
                     setMetadataSaveError(false);
                   }}
-                  className="text-danger hover:underline cursor-pointer ml-4"
+                />
+              </TextField>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <Select
+                isRequired
+                variant="secondary"
+                value={status}
+                onChange={(key) => {
+                  if (key) {
+                    setStatus(key as NewsStatus);
+                    setMetadataSaveError(false);
+                  }
+                }}
+              >
+                <Label>Estado</Label>
+                <Select.Trigger>
+                  <Select.Value />
+                  <Select.Indicator />
+                </Select.Trigger>
+                <Select.Popover>
+                  <ListBox>
+                    <ListBox.Item id="DRAFT" textValue="Borrador">
+                      Borrador
+                    </ListBox.Item>
+                    <ListBox.Item id="PUBLISHED" textValue="Publicado">
+                      Publicado
+                    </ListBox.Item>
+                    <ListBox.Item id="ARCHIVED" textValue="Archivado">
+                      Archivado
+                    </ListBox.Item>
+                  </ListBox>
+                </Select.Popover>
+              </Select>
+
+              <TextField variant="secondary">
+                <Label>Fecha de Publicación (Opcional)</Label>
+                <Input
+                  type="datetime-local"
+                  value={publishedAt}
+                  onChange={(e) => {
+                    setPublishedAt(e.target.value);
+                    setMetadataSaveError(false);
+                  }}
+                />
+              </TextField>
+            </div>
+
+            <div className="flex flex-col gap-2">
+              <label className="text-sm font-medium">Portada</label>
+              <FileUploader
+                key={coverUploaderKey}
+                files={coverFiles}
+                onFilesChange={handleUploadImage}
+                maxFiles={1}
+                accept="image/jpeg, image/png, image/webp"
+                maxSizeMB={20}
+              />
+              {coverUrl && (
+                <div className="mt-2 text-sm text-success flex items-center justify-between">
+                  <span>
+                    ✓ Imagen actual:{" "}
+                    {coverUrl.substring(coverUrl.lastIndexOf("/") + 1)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCoverUrl("");
+                      setMetadataSaveError(false);
+                    }}
+                    className="text-danger hover:underline cursor-pointer ml-4"
+                  >
+                    Eliminar
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {mode === "edit" && (
+              <div className="flex flex-wrap justify-end gap-3 mt-4 border-t border-default-200 pt-4">
+                <Button
+                  variant="secondary"
+                  onPress={handleRequestDiscardMetadataChanges}
+                  isDisabled={!metadataDirty || isAnySaving}
                 >
-                  Eliminar
-                </button>
+                  Descartar cambios
+                </Button>
+                <Button
+                  variant="primary"
+                  onPress={handleSaveMetadata}
+                  isDisabled={!metadataDirty || isAnySaving || uploadingCount > 0}
+                  isPending={isSavingGeneral}
+                >
+                  Guardar cambios
+                </Button>
               </div>
             )}
           </div>
-
-          {mode === "edit" && (
-            <div className="flex flex-wrap justify-end gap-3 mt-4 border-t border-default-200 pt-4">
-              <Button
-                variant="secondary"
-                onPress={handleRequestDiscardMetadataChanges}
-                isDisabled={!metadataDirty || isAnySaving}
-              >
-                Descartar cambios
-              </Button>
-              <Button
-                variant="primary"
-                onPress={handleSaveMetadata}
-                isDisabled={!metadataDirty || isAnySaving || uploadingCount > 0}
-                isPending={isSavingGeneral}
-              >
-                Guardar cambios
-              </Button>
-            </div>
-          )}
-        </div>
+        )}
       </div>
 
-      {/* SECCIÓN PUCK */}
+      {/* SECCIÓN DOCUMENT EDITOR — REDACCIÓN CONTINUA TIPO WORD */}
       <div
-        className={`bg-default-soft ${isFullscreen ? "p-0" : "pt-6"} rounded-2xl ${isFullscreen ? "shadow-none border-none" : "shadow-sm border border-default-200"}`}
+        className={`bg-default-soft ${isFullscreen ? "p-0" : "p-6"} rounded-2xl ${
+          isFullscreen
+            ? "shadow-none border-none"
+            : "shadow-sm border border-default-200"
+        }`}
       >
         {!isFullscreen && (
-          <h2 className="text-xl font-bold mb-4 mx-6">
-            Contenido del Artículo (Editor Puck)
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-4 mb-4 pb-4 border-b border-default-200">
+            <div>
+              <h2 className="text-xl font-bold">Contenido del Artículo</h2>
+              <p className="text-sm text-default-500">
+                Lienzo editorial continuo tipo Word para redactar el cuerpo de la noticia.
+              </p>
+            </div>
+            <EditorActions
+              mode={mode}
+              isSaving={mode === "create" ? isSavingCreate : isSavingContent}
+              isSavingMetadata={isSavingGeneral}
+              uploadingCount={uploadingCount}
+              contentDirty={contentDirty}
+              metadataDirty={metadataDirty}
+              contentStatus={contentStatus}
+              metadataStatus={metadataStatus}
+              isFullscreen={isFullscreen}
+              toggleFullscreen={() => setIsFullscreen(!isFullscreen)}
+              openPreview={handleOpenPreview}
+              onSaveContent={
+                mode === "create" ? handleCreateNews : handleSaveContent
+              }
+              onSaveMetadata={handleSaveMetadata}
+              onSaveAll={handleSaveAll}
+              onDiscardContent={handleRequestDiscardContentChanges}
+              onCancelCreate={handleCancelCreate}
+            />
+          </div>
         )}
+
         <div
           className={
             isFullscreen
-              ? "fixed inset-0 z-50 bg-white flex flex-col m-0 p-0 rounded-none h-dvh w-full"
-              : "border border-default-200 rounded-lg overflow-auto h-200 min-h-150 relative flex flex-col mx-0 resize-y"
+              ? "fixed inset-0 z-50 bg-background flex flex-col m-0 p-0 rounded-none h-dvh w-full overflow-hidden"
+              : "flex flex-col relative w-full"
           }
         >
-          <Puck
-            key={puckInstanceKey}
-            config={config}
-            data={puckData as never}
-            onChange={handlePuckChange}
-            onPublish={
-              mode === "create" ? handleCreateNews : handleSavePuckContent
+          {isFullscreen && (
+            <div className="flex flex-wrap items-center justify-between border-b border-default-200 bg-default-soft px-4 sm:px-6 py-2.5 sm:py-3 shrink-0 gap-3">
+              <div className="flex items-center gap-2 flex-1 min-w-[200px] max-w-xl">
+                <span className="text-xs font-bold uppercase tracking-wider text-primary shrink-0 hidden sm:inline">
+                  Título:
+                </span>
+                <Input
+                  value={title}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    setMetadataSaveError(false);
+                  }}
+                  placeholder="Escribe el título de la noticia..."
+                  className="font-bold text-sm sm:text-base bg-background/80 hover:bg-background focus:bg-background transition-colors h-9 border border-default-300 rounded-lg px-3"
+                  aria-label="Título de la noticia en pantalla completa"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => setIsMetadataModalOpen(true)}
+                  className="relative flex items-center gap-1.5 h-9"
+                  aria-label="Editar metadatos y publicación"
+                >
+                  <SlidersHorizontal size={16} />
+                  <span className="hidden sm:inline">Metadatos</span>
+                  {metadataDirty && (
+                    <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse ml-0.5" />
+                  )}
+                </Button>
+
+                <EditorActions
+                  mode={mode}
+                  isSaving={mode === "create" ? isSavingCreate : isSavingContent}
+                  isSavingMetadata={isSavingGeneral}
+                  uploadingCount={uploadingCount}
+                  contentDirty={contentDirty}
+                  metadataDirty={metadataDirty}
+                  contentStatus={contentStatus}
+                  metadataStatus={metadataStatus}
+                  isFullscreen={isFullscreen}
+                  toggleFullscreen={() => setIsFullscreen(!isFullscreen)}
+                  openPreview={handleOpenPreview}
+                  onSaveContent={
+                    mode === "create" ? handleCreateNews : handleSaveContent
+                  }
+                  onSaveMetadata={handleSaveMetadata}
+                  onSaveAll={handleSaveAll}
+                  onDiscardContent={handleRequestDiscardContentChanges}
+                  onCancelCreate={handleCancelCreate}
+                />
+              </div>
+            </div>
+          )}
+
+          <DocumentEditor
+            editorRef={documentEditorRef}
+            key={editorResetKey}
+            profile="news"
+            defaultValue={initialEditorState.initialContent}
+            onChange={handleEditorChange}
+            onImageUpload={handleDocumentImageUpload}
+            placeholder="Escribe el cuerpo de tu noticia aquí..."
+            className={
+              isFullscreen
+                ? "flex-1 min-h-0 h-full border-none rounded-none shadow-none"
+                : "w-full"
             }
-            overrides={{
-              headerActions: () => {
-                if (mode === "create") {
-                  return (
-                    <CreateActions
-                      isSaving={isSavingCreate}
-                      uploadingCount={uploadingCount}
-                      handleCreate={handleCreateNews}
-                      handleCancel={handleCancelCreate}
-                      contentStatus={contentStatus}
-                      isFullscreen={isFullscreen}
-                      toggleFullscreen={() => setIsFullscreen(!isFullscreen)}
-                      openPreview={() => setIsPreviewOpen(true)}
-                    />
-                  );
-                }
-                return (
-                  <EditActions
-                    isSaving={isSavingContent}
-                    isSavingMetadata={isSavingGeneral}
-                    uploadingCount={uploadingCount}
-                    handleSave={handleSavePuckContent}
-                    handleDiscard={handleRequestDiscardPuckChanges}
-                    contentDirty={contentDirty}
-                    contentStatus={contentStatus}
-                    isFullscreen={isFullscreen}
-                    toggleFullscreen={() => setIsFullscreen(!isFullscreen)}
-                    openPreview={() => setIsPreviewOpen(true)}
-                  />
-                );
-              },
+            minHeight={isFullscreen ? "0px" : "600px"}
+            toolbar={{
+              sticky: true,
+              showRibbon: true,
+              showStatusBar: true,
             }}
           />
         </div>
@@ -1153,7 +1557,7 @@ export const NewsEditorForm = ({
         </div>
       )}
 
-      {isPreviewOpen && (
+      {isPreviewOpen && previewData && (
         <NewsPreview
           article={{
             id: initialData?.id || "preview-id",
@@ -1164,19 +1568,209 @@ export const NewsEditorForm = ({
             category: categories.find((c) => c.id === categoryId)?.name || "",
             categoryId,
             publishedAt: publishedAt || new Date().toISOString(),
-            content: "",
+            content: previewData.html,
             tags: initialData?.tags || [],
             authorName,
-            structuredContent: puckData,
+            structuredContent: previewData.structured,
             contentSchemaVersion: 1,
           }}
-          puckConfig={config}
+          puckConfig={serverConfig}
           isDirty={hasUnsavedChanges}
           onClose={() => setIsPreviewOpen(false)}
         />
       )}
 
-      {/* MODAL DE CONFIRMACIÓN (DESCARTE / SALIDA CON CAMBIOS PENDIENTES) */}
+      {/* MODAL DE METADATOS EN PANTALLA COMPLETA */}
+      <Modal.Backdrop
+        isOpen={isMetadataModalOpen}
+        onOpenChange={(open) => setIsMetadataModalOpen(open)}
+        className="z-100"
+      >
+        <Modal.Container placement="auto" scroll="outside" className="z-100">
+          <Modal.Dialog className="sm:max-w-2xl bg-background-tertiary">
+            <Modal.CloseTrigger />
+            <Modal.Header>
+              <div className="flex gap-2 items-center">
+                <Modal.Icon className="bg-primary/10 text-primary">
+                  <SlidersHorizontal size={20} />
+                </Modal.Icon>
+                <Modal.Heading>Metadatos y Configuración de Publicación</Modal.Heading>
+              </div>
+            </Modal.Header>
+            <Modal.Body className="p-6 max-h-[70vh] overflow-y-auto space-y-4">
+              <TextField isRequired variant="secondary">
+                <Label>Título</Label>
+                <Input
+                  value={title}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    setMetadataSaveError(false);
+                  }}
+                  placeholder="Título de la noticia"
+                />
+              </TextField>
+
+              <TextField isRequired variant="secondary">
+                <Label>Extracto (Resumen)</Label>
+                <TextArea
+                  value={excerpt}
+                  onChange={(e) => {
+                    setExcerpt(e.target.value);
+                    setMetadataSaveError(false);
+                  }}
+                  placeholder="Resumen o bajada editorial"
+                />
+              </TextField>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <Select
+                  variant="secondary"
+                  placeholder="Seleccione una categoría"
+                  value={categoryId}
+                  onChange={(key) => {
+                    if (key) {
+                      setCategoryId(String(key));
+                      setMetadataSaveError(false);
+                    }
+                  }}
+                >
+                  <Label>Categoría</Label>
+                  <Select.Trigger>
+                    <Select.Value />
+                    <Select.Indicator />
+                  </Select.Trigger>
+                  <Select.Popover>
+                    <ListBox items={categories}>
+                      {(cat) => (
+                        <ListBox.Item id={cat.id} textValue={cat.name}>
+                          {cat.name}
+                        </ListBox.Item>
+                      )}
+                    </ListBox>
+                  </Select.Popover>
+                </Select>
+
+                <TextField variant="secondary">
+                  <Label>Autor</Label>
+                  <Input
+                    value={authorName}
+                    onChange={(e) => {
+                      setAuthorName(e.target.value);
+                      setMetadataSaveError(false);
+                    }}
+                    placeholder="Nombre del autor o redacción"
+                  />
+                </TextField>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <Select
+                  isRequired
+                  variant="secondary"
+                  value={status}
+                  onChange={(key) => {
+                    if (key) {
+                      setStatus(key as NewsStatus);
+                      setMetadataSaveError(false);
+                    }
+                  }}
+                >
+                  <Label>Estado</Label>
+                  <Select.Trigger>
+                    <Select.Value />
+                    <Select.Indicator />
+                  </Select.Trigger>
+                  <Select.Popover>
+                    <ListBox>
+                      <ListBox.Item id="DRAFT" textValue="Borrador">
+                        Borrador
+                      </ListBox.Item>
+                      <ListBox.Item id="PUBLISHED" textValue="Publicado">
+                        Publicado
+                      </ListBox.Item>
+                      <ListBox.Item id="ARCHIVED" textValue="Archivado">
+                        Archivado
+                      </ListBox.Item>
+                    </ListBox>
+                  </Select.Popover>
+                </Select>
+
+                <TextField variant="secondary">
+                  <Label>Fecha de Publicación (Opcional)</Label>
+                  <Input
+                    type="datetime-local"
+                    value={publishedAt}
+                    onChange={(e) => {
+                      setPublishedAt(e.target.value);
+                      setMetadataSaveError(false);
+                    }}
+                  />
+                </TextField>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <label className="text-sm font-medium">Portada</label>
+                <FileUploader
+                  key={`modal-${coverUploaderKey}`}
+                  files={coverFiles}
+                  onFilesChange={handleUploadImage}
+                  maxFiles={1}
+                  accept="image/jpeg, image/png, image/webp"
+                  maxSizeMB={20}
+                />
+                {coverUrl && (
+                  <div className="mt-2 text-sm text-success flex items-center justify-between">
+                    <span>
+                      ✓ Imagen actual:{" "}
+                      {coverUrl.substring(coverUrl.lastIndexOf("/") + 1)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCoverUrl("");
+                        setMetadataSaveError(false);
+                      }}
+                      className="text-danger hover:underline cursor-pointer ml-4"
+                    >
+                      Eliminar
+                    </button>
+                  </div>
+                )}
+              </div>
+            </Modal.Body>
+            <Modal.Footer>
+              <Button
+                variant="secondary"
+                onPress={() => setIsMetadataModalOpen(false)}
+              >
+                Cerrar
+              </Button>
+              {mode === "edit" ? (
+                <Button
+                  variant="primary"
+                  onPress={async () => {
+                    await handleSaveMetadata();
+                    setIsMetadataModalOpen(false);
+                  }}
+                  isDisabled={!metadataDirty || isAnySaving || uploadingCount > 0}
+                  isPending={isSavingGeneral}
+                >
+                  Guardar cambios
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  onPress={() => setIsMetadataModalOpen(false)}
+                >
+                  Aceptar
+                </Button>
+              )}
+            </Modal.Footer>
+          </Modal.Dialog>
+        </Modal.Container>
+      </Modal.Backdrop>
+
+      {/* MODAL DE CONFIRMACIÓN */}
       <Modal.Backdrop
         isOpen={Boolean(confirmModal)}
         onOpenChange={(open) => {

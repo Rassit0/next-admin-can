@@ -3,7 +3,7 @@ import { NewsEditorForm } from "@/modules/cms/news/components/puck/NewsEditorFor
 import { getNewsById } from "@/modules/cms/news/actions/get";
 import { notFound } from "next/navigation";
 import crypto from "crypto";
-import sanitizeHtml from "sanitize-html";
+import { sanitizeDocumentHtml } from "@/ui/components/document-editor/utils/document-sanitizer";
 
 export default async function EditNewsPage({ params }: { params: Promise<{ id: string }> }) {
   const uploadSessionId = crypto.randomUUID();
@@ -25,14 +25,7 @@ export default async function EditNewsPage({ params }: { params: Promise<{ id: s
   // Wait, I can use the existing `news.content` (it might already be sanitized or safe).
   // I will just put `news.content` into a RichText block in memory.
   if (!news.structuredContent && news.content) {
-    const cleanContent = sanitizeHtml(news.content, {
-      allowedTags: ['p', 'strong', 'b', 'em', 'i', 'u', 's', 'h2', 'h3', 'ul', 'ol', 'li', 'blockquote', 'a', 'br'],
-      allowedAttributes: {
-        'a': ['href', 'target', 'rel']
-      },
-      allowedSchemes: ['http', 'https', 'mailto'],
-      allowedIframeHostnames: []
-    });
+    const cleanContent = sanitizeDocumentHtml(news.content);
 
     news.structuredContent = {
       content: [

@@ -1,8 +1,20 @@
+/* eslint-disable @next/next/no-img-element */
 import React from "react";
 import { RichTextContent } from "@/ui/components/rich-text";
+import {
+  sanitizeDocumentHtml,
+  sanitizeDocumentInlineHtml,
+} from "@/ui/components/document-editor/utils/document-sanitizer";
+import {
+  getGalleryContainerClasses,
+  getGalleryItemClasses,
+  isMosaicColumnsValue,
+  resolveMosaicVariant,
+} from "@/ui/components/document-editor/utils/gallery-layout";
+import { getGalleryImageVisualStyles } from "@/ui/components/document-editor/utils/gallery-image-presentation";
 
 export type HeadingBlockProps = {
-  text: string;
+  text: string | React.ReactNode;
   level?: "h1" | "h2" | "h3" | "h4" | "h5" | "h6";
 };
 
@@ -33,10 +45,19 @@ export const HeadingBlock = ({ text, level }: HeadingBlockProps) => {
       sizeClass = "text-3xl sm:text-4xl";
   }
 
+  const headingClassName = `font-heading font-bold text-oxford mb-4 mt-8 uppercase leading-tight tracking-tight ${sizeClass}`;
+
+  if (typeof text === "string") {
+    return (
+      <Tag
+        className={headingClassName}
+        dangerouslySetInnerHTML={{ __html: sanitizeDocumentInlineHtml(text) }}
+      />
+    );
+  }
+
   return (
-    <Tag
-      className={`font-heading font-bold text-oxford mb-4 mt-8 uppercase leading-tight tracking-tight ${sizeClass}`}
-    >
+    <Tag className={headingClassName}>
       {text}
     </Tag>
   );
@@ -47,18 +68,41 @@ export type RichTextBlockProps = {
 };
 
 export const RichTextBlock = ({ text }: RichTextBlockProps) => {
-  return <RichTextContent content={text} className="my-4" />;
+  const safeContent =
+    typeof text === "string" ? sanitizeDocumentHtml(text) : text;
+  return <RichTextContent content={safeContent} className="my-4" />;
 };
 
 export type QuoteBlockProps = {
-  quote: string;
+  quote: string | React.ReactNode;
   author?: string;
 };
 
 export const QuoteBlock = ({ quote, author }: QuoteBlockProps) => {
   return (
     <blockquote className="my-8 border-l-4 border-neon pl-6 italic text-oxford">
-      <p className="text-xl leading-relaxed">&ldquo;{quote}&rdquo;</p>
+      <div className="text-xl leading-relaxed">
+        <span
+          className="select-none pointer-events-none text-neon font-serif text-2xl mr-0.5"
+          aria-hidden="true"
+        >
+          &ldquo;
+        </span>
+        {typeof quote === "string" ? (
+          <span
+            className="whitespace-pre-line"
+            dangerouslySetInnerHTML={{ __html: sanitizeDocumentInlineHtml(quote) }}
+          />
+        ) : (
+          <span className="inline-block whitespace-pre-line">{quote}</span>
+        )}
+        <span
+          className="select-none pointer-events-none text-neon font-serif text-2xl ml-0.5"
+          aria-hidden="true"
+        >
+          &rdquo;
+        </span>
+      </div>
       {author && (
         <footer className="mt-2 text-sm font-semibold text-muted-foreground uppercase tracking-wider">
           — {author}
@@ -73,6 +117,7 @@ export const DividerBlock = () => {
 };
 
 export type ImageBlockProps = {
+  assetId?: string;
   url?: string;
   alt?: string;
   caption?: string;
@@ -80,16 +125,85 @@ export type ImageBlockProps = {
   alignment?: string;
   verticalAlignment?: string;
   radius?: string;
+  layout?: "block-center" | "full-width" | "float-left" | "float-right" | string;
 };
 
-export const ImageBlock = ({ url, alt, caption, size, alignment, verticalAlignment, radius }: ImageBlockProps) => {
+export const ImageBlock = ({
+  url,
+  alt,
+  caption,
+  size,
+  alignment,
+  verticalAlignment,
+  radius,
+  layout,
+}: ImageBlockProps) => {
+  // Inferir layout desde prop explícito o mapeado de alineación Puck
+  const isFloatLeft =
+    layout === "float-left" || (!layout && alignment === "flex-start");
+  const isFloatRight =
+    layout === "float-right" || (!layout && alignment === "flex-end");
+  const isFullWidth =
+    layout === "full-width" ||
+    (!layout && !isFloatLeft && !isFloatRight && size === "100%");
+
+  if (isFloatLeft || isFloatRight) {
+    const floatClasses = isFloatLeft
+      ? "doc-image doc-image--float-left float-left mr-6 mb-4 my-2 max-w-full sm:max-w-[50%]"
+      : "doc-image doc-image--float-right float-right ml-6 mb-4 my-2 max-w-full sm:max-w-[50%]";
+
+    return (
+      <figure
+        className={`${floatClasses} relative group select-none`}
+        data-node="documentImage"
+        data-layout={isFloatLeft ? "float-left" : "float-right"}
+        style={{
+          width: size && size !== "100%" ? size : "340px",
+          maxWidth: "100%",
+        }}
+      >
+        {url ? (
+          <img
+            src={url}
+            alt={alt || ""}
+            className="w-full h-auto object-cover shadow-sm transition-shadow"
+            style={{
+              borderRadius: radius || "12px",
+            }}
+          />
+        ) : (
+          <div
+            className="flex items-center justify-center bg-muted/60 text-muted-foreground text-xs uppercase tracking-wider min-h-[140px] border border-dashed border-border"
+            style={{
+              width: "100%",
+              borderRadius: radius || "12px",
+            }}
+          >
+            Imagen pendiente
+          </div>
+        )}
+        {caption && (
+          <figcaption className="doc-image-caption mt-2 text-center text-xs text-muted-foreground italic leading-normal">
+            {caption}
+          </figcaption>
+        )}
+      </figure>
+    );
+  }
+
   return (
-    <div
+    <figure
+      className={`doc-image ${
+        isFullWidth
+          ? "doc-image--full-width w-full my-8"
+          : "doc-image--block-center mx-auto my-6"
+      } flex flex-col items-center justify-center clear-both`}
+      data-node="documentImage"
+      data-layout={isFullWidth ? "full-width" : "block-center"}
       style={{
-        margin: "24px 0",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: alignment || "center",
+        margin: "24px auto",
+        width: isFullWidth ? "100%" : size || "100%",
+        maxWidth: "100%",
         justifyContent: verticalAlignment || "center",
       }}
     >
@@ -97,8 +211,9 @@ export const ImageBlock = ({ url, alt, caption, size, alignment, verticalAlignme
         <img
           src={url}
           alt={alt || ""}
+          className="h-auto object-cover shadow-sm"
           style={{
-            width: size || "100%",
+            width: isFullWidth ? "100%" : size || "100%",
             maxWidth: "100%",
             borderRadius: radius || "16px",
           }}
@@ -107,7 +222,7 @@ export const ImageBlock = ({ url, alt, caption, size, alignment, verticalAlignme
         <div
           style={{
             background: "#ccc",
-            width: size || "100%",
+            width: isFullWidth ? "100%" : size || "100%",
             height: "100%",
             minHeight: "150px",
             borderRadius: radius || "16px",
@@ -122,11 +237,14 @@ export const ImageBlock = ({ url, alt, caption, size, alignment, verticalAlignme
         </div>
       )}
       {caption && (
-        <p className="mt-2 text-center text-sm text-muted-foreground" style={{ width: size || "100%" }}>
+        <figcaption
+          className="doc-image-caption mt-2 text-center text-sm text-muted-foreground italic leading-normal"
+          style={{ width: isFullWidth ? "100%" : size || "100%" }}
+        >
           {caption}
-        </p>
+        </figcaption>
       )}
-    </div>
+    </figure>
   );
 };
 
@@ -147,7 +265,6 @@ export const TextImageBlock = ({
   url,
   layout,
   alt,
-  caption,
   imageSize,
   imageAlignment,
   imageVerticalAlignment,
@@ -202,7 +319,7 @@ export const TextImageBlock = ({
         )}
       </div>
       <RichTextContent
-        content={text}
+        content={typeof text === "string" ? sanitizeDocumentHtml(text) : text}
         style={{ flex: layout === "60-40" ? "6 1 300px" : "1 1 300px" }}
       />
     </div>
@@ -214,7 +331,6 @@ export const ImageTextBlock = ({
   url,
   layout,
   alt,
-  caption,
   imageSize,
   imageAlignment,
   imageVerticalAlignment,
@@ -268,7 +384,7 @@ export const ImageTextBlock = ({
         )}
       </div>
       <RichTextContent
-        content={text}
+        content={typeof text === "string" ? sanitizeDocumentHtml(text) : text}
         style={{ flex: layout === "60-40" ? "6 1 300px" : "1 1 300px" }}
       />
     </div>
@@ -287,74 +403,88 @@ export type GalleryImageProps = {
 
 export type GalleryBlockProps = {
   images: GalleryImageProps[];
-  columns: string | number;
+  columns?: string | number;
+  layout?: "grid" | "mosaic" | "strip" | string;
+  mosaicVariant?: string;
+  gap?: "compact" | "medium" | "wide" | string;
 };
 
-export const GalleryBlock = ({ images, columns }: GalleryBlockProps) => {
-  if (!images || images.length === 0) return <div>Galería vacía</div>;
+export const GalleryBlock = ({
+  images,
+  columns,
+  layout: propLayout,
+  mosaicVariant: propMosaicVariant,
+  gap = "medium",
+}: GalleryBlockProps) => {
+  if (!images || images.length === 0) return null;
 
-  const colCount = Number(columns) || 2;
+  // Determinar layout efectivo (sea por prop layout o por string columns e.g. "mosaic", "mosaic-top", "strip")
+  let effectiveLayout = propLayout || "grid";
+  if (isMosaicColumnsValue(columns)) effectiveLayout = "mosaic";
+  else if (columns === "strip") effectiveLayout = "strip";
+
+  const mosaicVariant = resolveMosaicVariant(propMosaicVariant, columns);
+  const colCount = Number(columns) === 4 ? 4 : Number(columns) === 3 ? 3 : 2;
+  const containerClasses = getGalleryContainerClasses(effectiveLayout, colCount, gap);
 
   return (
     <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: `repeat(${colCount}, 1fr)`,
-        gap: "16px",
-        margin: "16px 0",
-      }}
+      className={`editorial-gallery editorial-gallery--${effectiveLayout} editorial-gallery--cols-${colCount} editorial-gallery--gap-${gap} my-6 w-full clear-both`}
+      data-node="editorialGallery"
+      data-layout={effectiveLayout}
+      data-columns={colCount}
+      data-mosaic-variant={effectiveLayout === "mosaic" ? mosaicVariant : undefined}
+      data-gap={gap}
     >
-      {images.map((img, i) => {
-        return (
-          <div
-            key={i}
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: img.alignment || "center",
-              justifyContent: img.verticalAlignment || "center",
-            }}
-          >
-            {img.url ? (
-              <img
-                src={img.url}
-                alt={img.alt || ""}
-                style={{
-                  width: img.size || "100%",
-                  maxWidth: "100%",
-                  borderRadius: img.radius || "16px",
-                }}
-              />
-            ) : (
+      <div className={`editorial-gallery__items ${containerClasses}`}>
+        {images.map((img, i) => {
+          const itemVisual = getGalleryItemClasses(
+            effectiveLayout,
+            i,
+            images.length,
+            colCount,
+            mosaicVariant,
+          );
+          const visualStyles = getGalleryImageVisualStyles(img);
+
+          return (
+            <figure
+              key={i}
+              data-fit={visualStyles.presentation.fit}
+              data-position-x={visualStyles.presentation.positionX}
+              data-position-y={visualStyles.presentation.positionY}
+              className={`editorial-gallery__item m-0 flex flex-col overflow-hidden rounded-xl border border-border/60 bg-muted/20 ${itemVisual.wrapperClasses}`}
+            >
               <div
-                style={{
-                  background: "#ccc",
-                  height: "150px",
-                  width: img.size || "100%",
-                  borderRadius: img.radius || "16px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
+                className={`relative w-full grow overflow-hidden ${visualStyles.frameClassName} ${itemVisual.aspectClasses}`}
               >
-                Imagen
+                {img.url ? (
+                  <img
+                    src={img.url}
+                    alt={img.alt || ""}
+                    style={visualStyles.imgStyle}
+                    className={`absolute inset-0 w-full h-full ${visualStyles.imgClassName} transition-transform duration-300 ${
+                      visualStyles.presentation.fit === "cover"
+                        ? "hover:scale-102"
+                        : ""
+                    }`}
+                    loading="lazy"
+                  />
+                ) : (
+                  <div className="absolute inset-0 w-full h-full flex items-center justify-center bg-muted text-muted-foreground text-xs">
+                    Imagen no disponible
+                  </div>
+                )}
               </div>
-            )}
-            {img.caption && (
-              <p
-                style={{
-                  textAlign: "center",
-                  fontSize: "14px",
-                  color: "#666",
-                  marginTop: "8px",
-                }}
-              >
-                {img.caption}
-              </p>
-            )}
-          </div>
-        );
-      })}
+              {img.caption && (
+                <figcaption className="p-2 sm:p-2.5 text-center text-xs text-muted-foreground border-t border-border/40 bg-card/60">
+                  {img.caption}
+                </figcaption>
+              )}
+            </figure>
+          );
+        })}
+      </div>
     </div>
   );
 };

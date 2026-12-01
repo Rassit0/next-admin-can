@@ -1,6 +1,7 @@
 "use client";
 
 import React, {
+  useState,
   useEffect,
   useMemo,
   useRef,
@@ -24,6 +25,7 @@ import type {
 import {
   isDocumentJSON,
   isValidPersistentImageSrc,
+  isValidLinkHref,
   validateImageFile,
   type DocumentJSON,
   type DocumentImageAttrs,
@@ -36,6 +38,7 @@ import type {
 import { resolveDocumentProfile } from "./config/profiles";
 import { createDocumentExtensions } from "./extensions";
 import { DocumentTopRibbon } from "./DocumentTopRibbon";
+import { DocumentBubbleToolbar } from "./DocumentBubbleToolbar";
 import { computeContentHash } from "./utils/hash";
 
 /**
@@ -49,6 +52,7 @@ export function sanitizeNodeRecursive(node: unknown): unknown {
   const candidate = node as {
     type?: string;
     attrs?: Record<string, unknown>;
+    marks?: Array<{ type?: unknown; attrs?: Record<string, unknown> }>;
     content?: unknown[];
   };
 
@@ -62,6 +66,37 @@ export function sanitizeNodeRecursive(node: unknown): unknown {
       ...cleanAttrs,
       src: isPersistent ? cleanAttrs.src : "",
     };
+  } else if (candidate.type === "editorialGallery" && candidate.attrs) {
+    const cleanAttrs = { ...candidate.attrs };
+    if (Array.isArray(cleanAttrs.images)) {
+      cleanAttrs.images = (cleanAttrs.images as Array<Record<string, unknown>>)
+        .map((img) => {
+          if (!img || typeof img !== "object") return null;
+          const cleanImg = { ...img };
+          delete cleanImg.displaySrc;
+          delete cleanImg.uploadId;
+          delete cleanImg.error;
+          return cleanImg;
+        })
+        .filter((img): img is NonNullable<typeof img> => img !== null);
+    }
+    nextAttrs = cleanAttrs;
+  }
+
+  // Fase B: Sanitización estricta de marcas en línea (ej. purgar enlaces con protocolos no autorizados)
+  let nextMarks = candidate.marks;
+  if (Array.isArray(candidate.marks)) {
+    nextMarks = candidate.marks
+      .map((mark) => {
+        if (mark && typeof mark === "object" && mark.type === "link") {
+          const href = mark.attrs?.href;
+          if (!isValidLinkHref(href)) {
+            return null;
+          }
+        }
+        return mark;
+      })
+      .filter((m): m is NonNullable<typeof m> => m !== null);
   }
 
   let nextContent = candidate.content;
@@ -72,6 +107,7 @@ export function sanitizeNodeRecursive(node: unknown): unknown {
   return {
     ...candidate,
     ...(nextAttrs !== undefined ? { attrs: nextAttrs } : {}),
+    ...(nextMarks !== undefined ? { marks: nextMarks } : {}),
     ...(nextContent !== undefined ? { content: nextContent } : {}),
   };
 }
@@ -101,13 +137,41 @@ function parseInitialContent(content: string | DocumentJSON | undefined) {
   return content;
 }
 
-function getPlainTextFromHTML(html: string): string {
-  if (typeof window === "undefined") {
-    return html.replace(/<[^>]+>/g, " ");
+export function getPlainTextFromHTML(input: unknown): string {
+  if (!input) return "";
+  if (typeof input === "string") {
+    return input
+      .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, " ")
+      .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, " ")
+      .replace(/<br\s*\/?>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&lt;/gi, "<")
+      .replace(/&gt;/gi, ">")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'")
+      .replace(/\s+/g, " ")
+      .trim();
   }
-  const temp = document.createElement("div");
-  temp.innerHTML = html;
-  return temp.textContent || temp.innerText || "";
+  if (typeof input === "object") {
+    const textParts: string[] = [];
+    const extract = (n: unknown) => {
+      if (!n || typeof n !== "object") return;
+      const nodeObj = n as { type?: string; text?: string; content?: unknown[] };
+      if (nodeObj.text) {
+        textParts.push(nodeObj.text);
+      }
+      if (Array.isArray(nodeObj.content)) {
+        for (const child of nodeObj.content) {
+          extract(child);
+        }
+      }
+    };
+    extract(input);
+    return textParts.join(" ").replace(/\s+/g, " ").trim();
+  }
+  return "";
 }
 
 function checkDocumentIsEmpty(
@@ -152,6 +216,21 @@ function getDocumentImageNodesInfo(editor: Editor | null) {
       if (!attrs.src || !isValidPersistentImageSrc(attrs.src)) {
         hasUnpersistedImages = true;
       }
+    } else if (node.type.name === "editorialGallery") {
+      const images = Array.isArray(node.attrs.images) ? node.attrs.images : [];
+      for (const img of images) {
+        if (img?.uploadId) {
+          uploadIds.add(img.uploadId);
+        }
+        if (
+          img?.status === "uploading" ||
+          img?.status === "error" ||
+          !img?.src ||
+          !isValidPersistentImageSrc(img.src)
+        ) {
+          hasUnpersistedImages = true;
+        }
+      }
     }
   });
 
@@ -166,7 +245,7 @@ export function DocumentEditor({
   editable = true,
   placeholder,
   features: featuresOverride,
-  toolbar = { sticky: true, showRibbon: true },
+  toolbar = { sticky: true, showRibbon: true, showStatusBar: true },
   keyboard = { tabKeyBehavior: "navigate-form" },
   sync,
   entityId: propEntityId,
@@ -244,7 +323,35 @@ export function DocumentEditor({
           ? { "data-placeholder": placeholder, "aria-placeholder": placeholder }
           : {}),
         ...(id ? { id } : {}),
-        class: `focus:outline-none min-h-[inherit] p-4 text-foreground ${editorClassName}`,
+        class: [
+          "focus:outline-none w-full flex-1 min-h-[inherit] text-foreground",
+          "px-6 py-8 sm:px-12 sm:py-12 md:px-24 md:py-16",
+          "text-base sm:text-[17px] leading-[1.8] text-slate-800 dark:text-zinc-200",
+          "[&_p]:mb-5 [&_p]:leading-[1.8] [&_p:last-child]:mb-0",
+          "[&_h1]:font-heading [&_h1]:font-bold [&_h1]:uppercase [&_h1]:tracking-tight [&_h1]:text-3xl sm:[&_h1]:text-4xl md:[&_h1]:text-5xl [&_h1]:text-oxford dark:[&_h1]:text-zinc-50 [&_h1]:mt-9 [&_h1]:mb-4 [&_h1]:leading-tight [&_h1]:break-words",
+          "[&_h2]:font-heading [&_h2]:font-bold [&_h2]:uppercase [&_h2]:tracking-tight [&_h2]:text-2xl sm:[&_h2]:text-3xl md:[&_h2]:text-4xl [&_h2]:text-oxford dark:[&_h2]:text-zinc-100 [&_h2]:mt-8 [&_h2]:mb-3 [&_h2]:leading-snug [&_h2]:break-words",
+          "[&_h3]:font-heading [&_h3]:font-bold [&_h3]:uppercase [&_h3]:tracking-tight [&_h3]:text-xl sm:[&_h3]:text-2xl md:[&_h3]:text-3xl [&_h3]:text-oxford dark:[&_h3]:text-zinc-200 [&_h3]:mt-7 [&_h3]:mb-3 [&_h3]:leading-snug [&_h3]:break-words",
+          "[&_h4]:font-heading [&_h4]:font-bold [&_h4]:uppercase [&_h4]:tracking-normal [&_h4]:text-lg sm:[&_h4]:text-xl md:[&_h4]:text-2xl [&_h4]:text-oxford dark:[&_h4]:text-zinc-200 [&_h4]:mt-6 [&_h4]:mb-2 [&_h4]:break-words",
+          "[&_h5]:font-heading [&_h5]:font-bold [&_h5]:uppercase [&_h5]:tracking-normal [&_h5]:text-base sm:[&_h5]:text-lg md:[&_h5]:text-xl [&_h5]:text-slate-700 dark:[&_h5]:text-zinc-300 [&_h5]:mt-5 [&_h5]:mb-2 [&_h5]:break-words",
+          "[&_h6]:font-heading [&_h6]:font-bold [&_h6]:uppercase [&_h6]:tracking-wider [&_h6]:text-sm sm:[&_h6]:text-base [&_h6]:text-muted-foreground [&_h6]:mt-5 [&_h6]:mb-2 [&_h6]:break-words",
+          "[&>*:first-child]:mt-0",
+          "[&_ul]:list-disc [&_ul]:pl-6 [&_ul]:my-5 [&_ul_ul]:list-[circle] [&_ul_ul]:my-1.5",
+          "[&_ol]:list-decimal [&_ol]:pl-6 [&_ol]:my-5 [&_ol_ol]:list-[lower-alpha] [&_ol_ol]:my-1.5",
+          "[&_li]:my-1.5 [&_li>p]:my-0",
+          "[&_strong]:font-semibold [&_b]:font-semibold [&_strong]:text-slate-900 dark:[&_strong]:text-zinc-100",
+          "[&_em]:italic [&_i]:italic",
+          "[&_u]:underline [&_u]:underline-offset-4",
+          "[&_s]:line-through [&_s]:opacity-75",
+          "[&_a]:text-primary [&_a]:underline [&_a]:underline-offset-4 [&_a]:decoration-primary/40 hover:[&_a]:decoration-primary [&_a]:transition-colors [&_a]:font-medium",
+          "[&_blockquote]:border-l-4 [&_blockquote]:border-neon [&_blockquote]:pl-5 sm:[&_blockquote]:pl-6 [&_blockquote]:py-2.5 [&_blockquote]:my-7 [&_blockquote]:italic [&_blockquote]:text-lg sm:[&_blockquote]:text-[19px] [&_blockquote]:leading-relaxed [&_blockquote]:text-oxford dark:[&_blockquote]:text-zinc-200 [&_blockquote]:bg-neon/5 dark:[&_blockquote]:bg-zinc-800/30 [&_blockquote]:rounded-r-xl [&_blockquote_p]:mb-2 [&_blockquote_p:last-child]:mb-0",
+          "[&_hr]:my-8 [&_hr]:border-0 [&_hr]:border-t [&_hr]:border-border/80",
+          "selection:bg-primary/20 selection:text-foreground",
+          "document-editorial-body",
+          editorClassName,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .trim(),
       },
     },
   });
@@ -252,6 +359,20 @@ export function DocumentEditor({
   // Gestor del Ciclo de Vida de Cargas de Imágenes (Fase 3B.1)
   const uploadRecordsRef = useRef<Map<string, DocumentImageUploadRecord>>(new Map());
   const objectUrlsRef = useRef<Set<string>>(new Set());
+  const uploadListenersRef = useRef<Map<string, Set<(r: DocumentImageUploadRecord) => void>>>(new Map());
+
+  const notifyUploadUpdate = useCallback((uploadId: string, record: DocumentImageUploadRecord) => {
+    const set = uploadListenersRef.current.get(uploadId);
+    if (set) {
+      set.forEach((listener) => {
+        try {
+          listener(record);
+        } catch {
+          // ignore
+        }
+      });
+    }
+  }, []);
 
   const safeRevokeUrl = useCallback((url: string | null | undefined) => {
     if (!url || typeof url !== "string") return;
@@ -274,6 +395,7 @@ export function DocumentEditor({
         const wasUploading = record.state === "uploading";
         record.state = "cancelled";
         record.updatedAt = Date.now();
+        notifyUploadUpdate(uploadId, record);
         if (wasUploading) {
           try {
             record.abortController.abort();
@@ -293,7 +415,7 @@ export function DocumentEditor({
       }
       return true;
     },
-    [editor, safeRevokeUrl],
+    [editor, notifyUploadUpdate, safeRevokeUrl],
   );
 
   const cancelAllImageUploads = useCallback(
@@ -344,6 +466,7 @@ export function DocumentEditor({
           if (currentRec && currentRec.state === "uploading") {
             currentRec.progress = Math.min(100, Math.max(0, percent));
             currentRec.updatedAt = Date.now();
+            notifyUploadUpdate(uploadId, currentRec);
           }
         },
       };
@@ -403,6 +526,7 @@ export function DocumentEditor({
         latestRec.result = result;
         latestRec.progress = 100;
         latestRec.updatedAt = Date.now();
+        notifyUploadUpdate(uploadId, latestRec);
 
         return result;
       } catch (err: unknown) {
@@ -412,6 +536,7 @@ export function DocumentEditor({
           currentRec.state = "error";
           currentRec.error = errorObj;
           currentRec.updatedAt = Date.now();
+          notifyUploadUpdate(uploadId, currentRec);
         }
         safeRevokeUrl(displaySrc);
 
@@ -422,7 +547,7 @@ export function DocumentEditor({
         return null;
       }
     },
-    [editor, onImageUpload, onImageUploadError, safeRevokeUrl],
+    [editor, notifyUploadUpdate, onImageUpload, onImageUploadError, safeRevokeUrl],
   );
 
   const uploadImage = useCallback(
@@ -475,6 +600,7 @@ export function DocumentEditor({
       };
 
       uploadRecordsRef.current.set(uploadId, record);
+      notifyUploadUpdate(uploadId, record);
 
       // 3. Inserción del nodo transitorio en el editor
       editor.commands.insertTransientDocumentImage({
@@ -484,7 +610,77 @@ export function DocumentEditor({
 
       return executeUploadFlow(file, uploadId, displaySrc, abortController, currentSessionId);
     },
-    [editor, onImageUpload, onImageUploadError, imageUploadOptions, executeUploadFlow],
+    [editor, notifyUploadUpdate, onImageUpload, onImageUploadError, imageUploadOptions, executeUploadFlow],
+  );
+
+  /**
+   * Subida pura de archivo de imagen (sin insertar un nodo `documentImage` en el lienzo).
+   * Utilizado por galerías editoriales (`EditorialGalleryView`) y reemplazos internos de bloques
+   * para alimentar atributos de un nodo contenedor existente sin crear imágenes sueltas.
+   */
+  const uploadAssetFile = useCallback(
+    async (file: File): Promise<DocumentImageUploadResult> => {
+      if (!onImageUpload) {
+        const err = new Error(
+          "No se ha configurado un adaptador de subida de imágenes (onImageUpload).",
+        );
+        onImageUploadError?.(err, file, "");
+        throw err;
+      }
+
+      const validation = validateImageFile(file, imageUploadOptions);
+      if (!validation.valid) {
+        const err = new Error(validation.message || "Archivo de imagen no válido");
+        onImageUploadError?.(err, file, "");
+        throw err;
+      }
+
+      const uploadId = `asset-upload-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+      const abortController = new AbortController();
+      const targetSessionId = sessionIdRef.current;
+
+      const uploadContext: DocumentImageUploadContext = {
+        uploadId,
+        sessionId: targetSessionId,
+        entityId: entityIdRef.current,
+        signal: abortController.signal,
+        onProgress: () => {
+          // Progreso gestionado por el bloque consumidor
+        },
+      };
+
+      const result = await onImageUpload(file, uploadContext);
+
+      if (sessionIdRef.current !== targetSessionId) {
+        throw new Error("La sesión de edición cambió durante la carga de la imagen.");
+      }
+
+      if (!result || !isValidPersistentImageSrc(result.src)) {
+        const err = new Error(
+          "El adaptador devolvió una URL persistente no autorizada o malformada.",
+        );
+        onImageUploadError?.(err, file, uploadId);
+        throw err;
+      }
+
+      if (
+        result.width !== undefined &&
+        result.width !== null &&
+        (typeof result.width !== "number" || isNaN(result.width) || result.width <= 0)
+      ) {
+        throw new Error("El adaptador devolvió un ancho (width) numérico no válido.");
+      }
+      if (
+        result.height !== undefined &&
+        result.height !== null &&
+        (typeof result.height !== "number" || isNaN(result.height) || result.height <= 0)
+      ) {
+        throw new Error("El adaptador devolvió un alto (height) numérico no válido.");
+      }
+
+      return result;
+    },
+    [onImageUpload, onImageUploadError, imageUploadOptions],
   );
 
   const retryImageUpload = useCallback(
@@ -545,6 +741,7 @@ export function DocumentEditor({
       oldRecord.updatedAt = Date.now();
 
       uploadRecordsRef.current.set(newUploadId, newRecord);
+      notifyUploadUpdate(newUploadId, newRecord);
 
       if (foundPos !== null && targetNode) {
         // Actualizar el nodo in-situ con el nuevo uploadId y nueva previsualización
@@ -567,7 +764,7 @@ export function DocumentEditor({
 
       return executeUploadFlow(file, newUploadId, displaySrc, abortController, currentSessionId);
     },
-    [editor, onImageUpload, executeUploadFlow],
+    [editor, notifyUploadUpdate, onImageUpload, executeUploadFlow],
   );
 
   // Limpieza al desmontar
@@ -598,6 +795,18 @@ export function DocumentEditor({
     };
   }, []);
 
+  // Estado de estadísticas del documento para la barra de estado
+  const [docStats, setDocStats] = useState(() => {
+    const initText = getPlainTextFromHTML(initialContent);
+    const words = initText.length === 0 ? 0 : initText.split(/\s+/).filter(Boolean).length;
+    return {
+      wordCount: words,
+      characterCount: initText.length,
+      readingTimeMinutes: Math.max(1, Math.ceil(words / 200)),
+      isDirty: false,
+    };
+  });
+
   // Emisor de cambios documentales
   const emitChange = useCallback(() => {
     if (!editor) return;
@@ -612,6 +821,14 @@ export function DocumentEditor({
 
     const characterCount = plainText.length;
     const wordCount = plainText.length === 0 ? 0 : plainText.split(/\s+/).filter(Boolean).length;
+    const readingTimeMinutes = Math.max(1, Math.ceil(wordCount / 200));
+
+    setDocStats({
+      wordCount,
+      characterCount,
+      readingTimeMinutes,
+      isDirty: localRevisionRef.current > acknowledgedRevisionRef.current,
+    });
 
     const event: DocumentChangeEvent = {
       entityId: entityIdRef.current,
@@ -752,6 +969,13 @@ export function DocumentEditor({
         accepted = true;
       }
 
+      if (accepted) {
+        setDocStats((prev) => ({
+          ...prev,
+          isDirty: localRevisionRef.current > acknowledgedRevisionRef.current,
+        }));
+      }
+
       // 5. Regla monotónica de versión de servidor: nunca retroceder
       if (ack.serverVersion !== undefined && ack.serverVersion > serverVersionRef.current) {
         serverVersionRef.current = ack.serverVersion;
@@ -882,6 +1106,48 @@ export function DocumentEditor({
     };
   }, [editor, emitChange, applyExternalUpdate]);
 
+  // Sincronización del almacenamiento reactivo de imágenes en editor.storage.documentImage
+  // eslint-disable-next-line react-hooks/immutability
+  useEffect(() => {
+    if (!editor) return;
+    const storage = (editor.storage as Record<string, unknown>)?.documentImage as
+      | {
+          getUploadRecord?: (id: string) => DocumentImageUploadRecord | undefined;
+          retryUpload?: (id: string) => Promise<DocumentImageUploadResult | null>;
+          cancelUpload?: (id: string) => boolean;
+          uploadImage?: (file: File) => Promise<DocumentImageUploadResult | null>;
+          uploadAssetFile?: (file: File) => Promise<DocumentImageUploadResult>;
+          subscribe?: (id: string, cb: (r: DocumentImageUploadRecord) => void) => () => void;
+          notify?: (id: string, r: DocumentImageUploadRecord) => void;
+        }
+      | undefined;
+
+    if (storage) {
+      /* eslint-disable react-hooks/immutability */
+      storage.getUploadRecord = (id: string) => uploadRecordsRef.current.get(id);
+      storage.retryUpload = retryImageUpload;
+      storage.cancelUpload = cancelImageUpload;
+      storage.uploadImage = uploadImage;
+      storage.uploadAssetFile = uploadAssetFile;
+      storage.subscribe = (id: string, cb: (r: DocumentImageUploadRecord) => void) => {
+        let set = uploadListenersRef.current.get(id);
+        if (!set) {
+          set = new Set();
+          uploadListenersRef.current.set(id, set);
+        }
+        set.add(cb);
+        return () => {
+          set?.delete(cb);
+          if (set?.size === 0) {
+            uploadListenersRef.current.delete(id);
+          }
+        };
+      };
+      storage.notify = notifyUploadUpdate;
+      /* eslint-enable react-hooks/immutability */
+    }
+  }, [editor, retryImageUpload, cancelImageUpload, uploadImage, uploadAssetFile, notifyUploadUpdate]);
+
   // Sincronización del estado editable
   useEffect(() => {
     if (editor && editor.isEditable !== editable) {
@@ -956,6 +1222,9 @@ export function DocumentEditor({
   useImperativeHandle(
     editorRef,
     (): DocumentEditorRef => ({
+      getEditorInstance: () => {
+        return editor;
+      },
       focus: () => {
         editor?.commands.focus();
       },
@@ -987,6 +1256,10 @@ export function DocumentEditor({
         lastEmittedHashRef.current = computeContentHash(editor.getHTML());
         pendingExternalUpdateRef.current = null;
         pendingUpdateAfterCompositionRef.current = false;
+        setDocStats((prev) => ({
+          ...prev,
+          isDirty: false,
+        }));
       },
       acknowledgeSave: (ack) => {
         return processAcknowledgement(ack);
@@ -1067,9 +1340,29 @@ export function DocumentEditor({
     ],
   );
 
+  const handleWorkbenchClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      // Si el clic ocurrió directamente sobre el fondo del workbench (no en la hoja ni en un control)
+      if (e.target === e.currentTarget && editor && !editor.isFocused) {
+        editor.commands.focus();
+      }
+    },
+    [editor],
+  );
+
+  const handleCanvasClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      // Si el clic fue en el margen interior de la hoja pero fuera del cuerpo editable activo
+      if (e.target === e.currentTarget && editor && !editor.isFocused) {
+        editor.commands.focus();
+      }
+    },
+    [editor],
+  );
+
   return (
     <div
-      className={`flex flex-col border border-border rounded-xl overflow-hidden bg-background shadow-xs transition-colors focus-within:ring-2 focus-within:ring-ring/30 focus-within:border-ring ${className}`}
+      className={`document-editor-root flex flex-col border border-border rounded-xl overflow-hidden bg-background shadow-xs transition-colors focus-within:ring-2 focus-within:ring-ring/30 focus-within:border-ring ${className}`}
       style={{ minHeight }}
     >
       {toolbar.showRibbon && (
@@ -1077,12 +1370,76 @@ export function DocumentEditor({
           editor={editor}
           features={resolvedFeatures}
           readOnly={!editable}
+          onImageUpload={(file) => {
+            void uploadImage(file);
+          }}
         />
       )}
 
-      <div className="flex-1 overflow-auto cursor-text relative">
-        <EditorContent editor={editor} className="h-full" />
+      {resolvedFeatures.bubbleMenu !== false && (
+        <DocumentBubbleToolbar
+          editor={editor}
+          features={resolvedFeatures}
+          readOnly={!editable}
+        />
+      )}
+
+      {/* Mesa de trabajo exterior con scroll vertical continuo */}
+      <div
+        className="document-workbench flex-1 min-h-0 overflow-y-auto py-8 sm:py-12 md:py-14 px-3 sm:px-6 md:px-8 cursor-text bg-slate-100/90 dark:bg-zinc-950/80 transition-colors flex flex-col items-center select-text"
+        onClick={handleWorkbenchClick}
+        data-testid="document-workbench"
+      >
+        {/* Superficie central de escritura (Canvas Sheet) */}
+        <div
+          className="document-canvas-sheet relative mx-auto w-full max-w-4xl min-h-[640px] sm:min-h-[720px] h-auto flex flex-col shrink-0 bg-white dark:bg-zinc-900 border border-slate-200/90 dark:border-zinc-800 rounded-xl sm:rounded-2xl shadow-[0_4px_24px_-4px_rgba(0,0,0,0.06),0_2px_8px_-2px_rgba(0,0,0,0.04)] dark:shadow-[0_4px_24px_-4px_rgba(0,0,0,0.4)] focus-within:shadow-[0_8px_32px_-4px_rgba(0,0,0,0.1)] focus-within:border-primary/40 transition-all duration-200 mb-12 sm:mb-16"
+          onClick={handleCanvasClick}
+          data-testid="document-canvas-sheet"
+        >
+          <EditorContent
+            editor={editor}
+            className="document-editor-content w-full flex-1 flex flex-col"
+          />
+        </div>
       </div>
+
+      {/* Barra de estado inferior editorial (Palabras, Caracteres, Estado de Sincronización) */}
+      {toolbar.showStatusBar !== false && (
+        <div
+          className="document-status-bar flex items-center justify-between px-4 py-2 border-t border-border/80 bg-background/95 text-xs text-muted-foreground select-none z-10 transition-colors"
+          data-testid="document-status-bar"
+        >
+          <div className="flex items-center gap-3" suppressHydrationWarning>
+            <span className="font-medium text-foreground/90" suppressHydrationWarning>
+              {docStats.wordCount} {docStats.wordCount === 1 ? "palabra" : "palabras"}
+            </span>
+            <span className="text-border" aria-hidden="true">•</span>
+            <span suppressHydrationWarning>{docStats.characterCount} caracteres</span>
+            <span className="text-border hidden sm:inline" aria-hidden="true">•</span>
+            <span className="hidden sm:inline" suppressHydrationWarning>~{docStats.readingTimeMinutes} min de lectura</span>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 font-medium">
+              <span
+                className={`w-2 h-2 rounded-full ${
+                  docStats.isDirty
+                    ? "bg-amber-500 animate-pulse"
+                    : "bg-emerald-500"
+                }`}
+              />
+              <span className="hidden sm:inline">
+                {docStats.isDirty
+                  ? "Borrador con cambios"
+                  : "Guardado sincronizado"}
+              </span>
+            </span>
+            <span className="text-border hidden md:inline" aria-hidden="true">•</span>
+            <span className="hidden md:inline font-medium text-foreground/70">
+              Lienzo Continuo
+            </span>
+          </div>
+        </div>
+      )}
 
       {name && (
         <input

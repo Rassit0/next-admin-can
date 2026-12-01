@@ -7,6 +7,9 @@ import { Bold } from "@tiptap/extension-bold";
 import { Italic } from "@tiptap/extension-italic";
 import { Underline } from "@tiptap/extension-underline";
 import { Strike } from "@tiptap/extension-strike";
+import { Blockquote } from "@tiptap/extension-blockquote";
+import { HorizontalRule } from "@tiptap/extension-horizontal-rule";
+import { Link } from "@tiptap/extension-link";
 import {
   BulletList,
   ListItem,
@@ -16,6 +19,7 @@ import {
 import TextAlign from "@tiptap/extension-text-align";
 import { history, undo, redo } from "@tiptap/pm/history";
 import type { DocumentFeatures } from "../types/editor-api";
+import { isValidLinkHref } from "../types/document-schema";
 import {
   TextColorExtension,
   TextHighlightExtension,
@@ -37,6 +41,16 @@ import {
   DocumentImageExtension,
   type DocumentImageOptions,
 } from "./document-image";
+import {
+  EditorialColumnsExtension,
+  EditorialColumnExtension,
+} from "./editorial-columns";
+import { EditorialGalleryExtension } from "./editorial-gallery";
+import {
+  LivePreviewExtension,
+  type FormatPreviewSpec,
+  livePreviewPluginKey,
+} from "./live-preview";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -207,10 +221,53 @@ export function createDocumentExtensions({
     extensions.push(DocumentImageExtension);
   }
 
+  // Fase B: Soporte de citas en bloque
+  if (features.blockquote) {
+    extensions.push(Blockquote);
+  }
+
+  // Fase B: Soporte de separadores horizontales
+  if (features.horizontalRule) {
+    extensions.push(HorizontalRule);
+  }
+
+  // Fase B: Soporte de enlaces con política de seguridad estricta
+  if (features.link) {
+    extensions.push(
+      Link.configure({
+        openOnClick: false,
+        autolink: true,
+        defaultProtocol: "https",
+        validate: (href) => isValidLinkHref(href),
+        HTMLAttributes: {
+          rel: "noopener noreferrer",
+          target: "_blank",
+          class: "doc-link",
+        },
+      }),
+    );
+  }
+
+  // Fase 4.2: Soporte de composiciones editoriales multi-columna
+  if (features.columns) {
+    extensions.push(EditorialColumnsExtension, EditorialColumnExtension);
+  }
+
+  // Fase 4.3: Soporte de galerías editoriales nativas
+  if (features.gallery || features.images) {
+    extensions.push(EditorialGalleryExtension);
+  }
+
+  // Soporte de Live Preview de formatos efímeros (Decorations)
+  extensions.push(LivePreviewExtension);
+
   return extensions;
 }
 
 export {
+  LivePreviewExtension,
+  type FormatPreviewSpec,
+  livePreviewPluginKey,
   TextColorExtension,
   TextHighlightExtension,
   DOCUMENT_COLOR_PALETTE,
@@ -224,4 +281,10 @@ export {
   INDENT_STEP_PX,
   DocumentImageExtension,
   type DocumentImageOptions,
+  EditorialColumnsExtension,
+  EditorialColumnExtension,
+  EditorialGalleryExtension,
+  Blockquote,
+  HorizontalRule,
+  Link,
 };

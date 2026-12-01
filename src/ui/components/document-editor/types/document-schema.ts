@@ -62,13 +62,26 @@ export interface TextHighlightMark {
   };
 }
 
+/**
+ * Fase B: Marca documental de enlace hipertexto.
+ */
+export interface LinkMark {
+  type: "link";
+  attrs: {
+    href: string;
+    target?: string | null;
+    rel?: string | null;
+  };
+}
+
 export type DocumentMark =
   | BoldMark
   | ItalicMark
   | UnderlineMark
   | StrikeMark
   | TextColorMark
-  | TextHighlightMark;
+  | TextHighlightMark
+  | LinkMark;
 
 // ============================================================================
 // 2. NODOS INLINE
@@ -167,12 +180,179 @@ export interface DocumentImageNode {
   attrs: DocumentImageAttrs;
 }
 
+/**
+ * Fase B: Nodo documental de cita en bloque (blockquote).
+ */
+export interface BlockquoteNode {
+  type: "blockquote";
+  content?: Array<
+    | ParagraphNode
+    | BulletListNode
+    | OrderedListNode
+    | DocumentImageNode
+    | HorizontalRuleNode
+  >;
+}
+
+/**
+ * Fase B: Nodo documental atómico de separador horizontal (horizontalRule).
+ */
+export interface HorizontalRuleNode {
+  type: "horizontalRule";
+}
+
+// ============================================================================
+// 3.1. COMPOSICIÓN EDITORIAL DE COLUMNAS (FASE 4.2)
+// ============================================================================
+
+export type EditorialColumnsRatio =
+  | "50-50"
+  | "60-40"
+  | "40-60"
+  | "33-33-33";
+
+export const EDITORIAL_COLUMNS_RATIOS: readonly EditorialColumnsRatio[] = [
+  "50-50",
+  "60-40",
+  "40-60",
+  "33-33-33",
+] as const;
+
+export type EditorialColumnsGap = "compact" | "medium" | "wide";
+
+export const EDITORIAL_COLUMNS_GAPS: readonly EditorialColumnsGap[] = [
+  "compact",
+  "medium",
+  "wide",
+] as const;
+
+export interface EditorialColumnsAttrs {
+  columns: 2 | 3;
+  ratio: EditorialColumnsRatio;
+  gap: EditorialColumnsGap;
+}
+
+export interface EditorialColumnNode {
+  type: "editorialColumn";
+  content: BlockNode[];
+}
+
+export interface EditorialColumnsNode {
+  type: "editorialColumns";
+  attrs: EditorialColumnsAttrs;
+  content: EditorialColumnNode[];
+}
+
+// ============================================================================
+// 3.2. GALERÍAS EDITORIALES NATIVAS (FASE 4.3)
+// ============================================================================
+
+export type EditorialGalleryLayout = "grid" | "mosaic" | "strip";
+
+export const EDITORIAL_GALLERY_LAYOUTS: readonly EditorialGalleryLayout[] = [
+  "grid",
+  "mosaic",
+  "strip",
+] as const;
+
+export type EditorialGalleryMosaicVariant =
+  | "featured-left"
+  | "featured-right"
+  | "featured-top"
+  | "editorial-bento";
+
+export const EDITORIAL_GALLERY_MOSAIC_VARIANTS: readonly EditorialGalleryMosaicVariant[] =
+  [
+    "featured-left",
+    "featured-right",
+    "featured-top",
+    "editorial-bento",
+  ] as const;
+
+export type EditorialGalleryGap = "compact" | "medium" | "wide";
+
+export const EDITORIAL_GALLERY_GAPS: readonly EditorialGalleryGap[] = [
+  "compact",
+  "medium",
+  "wide",
+] as const;
+
+export type EditorialGalleryColumns = 2 | 3 | 4;
+
+export const EDITORIAL_GALLERY_COLUMNS: readonly EditorialGalleryColumns[] = [
+  2,
+  3,
+  4,
+] as const;
+
+/**
+ * Límite máximo canónico de imágenes admitidas en una única galería editorial
+ * conforme al contrato vigente del backend (NestJS / structured-content.validator.ts).
+ */
+export const MAX_EDITORIAL_GALLERY_IMAGES = 20;
+
+export type EditorialGalleryImageFit = "cover" | "contain";
+
+export const EDITORIAL_GALLERY_IMAGE_FITS: readonly EditorialGalleryImageFit[] = [
+  "cover",
+  "contain",
+] as const;
+
+export type EditorialGalleryFocalPreset =
+  | "center"
+  | "top"
+  | "bottom"
+  | "left"
+  | "right";
+
+export interface EditorialGalleryImagePresentation {
+  fit: EditorialGalleryImageFit;
+  positionX: number;
+  positionY: number;
+}
+
+export interface EditorialGalleryItem {
+  id: string;
+  assetId?: string | null;
+  src: string;
+  displaySrc?: string | null;
+  alt?: string | null;
+  caption?: string | null;
+  fit?: EditorialGalleryImageFit;
+  positionX?: number;
+  positionY?: number;
+  naturalWidth?: number | null;
+  naturalHeight?: number | null;
+  uploadId?: string | null;
+  status?: "pending" | "uploading" | "completed" | "error";
+  error?: string | null;
+}
+
+export interface EditorialGalleryAttrs {
+  galleryId?: string;
+  layout: EditorialGalleryLayout;
+  columns: EditorialGalleryColumns;
+  mosaicVariant?: EditorialGalleryMosaicVariant;
+  gap: EditorialGalleryGap;
+  images: EditorialGalleryItem[];
+}
+
+export interface EditorialGalleryNode {
+  type: "editorialGallery";
+  attrs: EditorialGalleryAttrs;
+}
+
 export type BlockNode =
   | ParagraphNode
   | HeadingNode
   | BulletListNode
   | OrderedListNode
-  | DocumentImageNode;
+  | DocumentImageNode
+  | BlockquoteNode
+  | HorizontalRuleNode
+  | EditorialColumnsNode
+  | EditorialColumnNode
+  | EditorialGalleryNode;
 
 // ============================================================================
 // 4. ESTRUCTURA CANÓNICA DEL DOCUMENTO
@@ -297,6 +477,84 @@ export function isValidDisplayImageSrc(src: unknown): boolean {
  * Alias de compatibilidad para validación de display.
  */
 export const isValidImageSrc = isValidDisplayImageSrc;
+
+/**
+ * Fase B: Validador estricto de seguridad para URLs de enlaces editoriales.
+ *
+ * Admite:
+ * - https:// y http://
+ * - mailto:
+ * - tel:
+ * - Rutas relativas autorizadas (/, ./, ../) y anclas (#)
+ * - Nombres de dominio sin protocolo que serán normalizados con https://
+ *
+ * Rechaza terminantemente:
+ * - Protocolos ejecutables o no seguros: javascript:, vbscript:, data:, file:, ftp:, etc.
+ * - Caracteres de control, variantes ofuscadas y URLs malformadas.
+ */
+export function isValidLinkHref(href: unknown): boolean {
+  if (typeof href !== "string") return false;
+
+  // 0. Quitar caracteres de control ASCII (0-31, 127) y caracteres de ancho cero / separadores invisibles
+  const stripped = href.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g, "").trim();
+  if (!stripped) return false;
+
+  // 1. Decodificar variantes porcentuales para detectar esquemas ofuscados (ej. javascript%3A o java%00script)
+  let decoded = stripped;
+  try {
+    decoded = decodeURIComponent(stripped);
+  } catch {
+    // Si la URI contiene porcentajes malformados, continuar con stripped
+  }
+
+  const checkTargets = [stripped.toLowerCase(), decoded.toLowerCase()];
+
+  for (const target of checkTargets) {
+    const compact = target.replace(/\s+/g, "");
+    if (
+      compact.startsWith("javascript:") ||
+      compact.startsWith("vbscript:") ||
+      compact.startsWith("data:") ||
+      compact.startsWith("file:") ||
+      compact.startsWith("ftp:")
+    ) {
+      return false;
+    }
+  }
+
+  const lower = stripped.toLowerCase();
+
+  // 2. Rutas relativas y anclas seguras
+  if (
+    lower.startsWith("#") ||
+    lower.startsWith("/") ||
+    lower.startsWith("./") ||
+    lower.startsWith("../")
+  ) {
+    return true;
+  }
+
+  // 3. URLs con protocolo estándar
+  if (lower.startsWith("https://") || lower.startsWith("http://")) {
+    try {
+      const url = new URL(stripped);
+      return url.protocol === "https:" || url.protocol === "http:";
+    } catch {
+      return false;
+    }
+  }
+
+  if (lower.startsWith("mailto:") || lower.startsWith("tel:")) {
+    return true;
+  }
+
+  // 4. Dominios sin protocolo que serán normalizados a https:// (ej. www.ejemplo.com o clubatleticonacional.com)
+  if (!lower.includes(":") && (lower.includes(".") || lower.startsWith("localhost"))) {
+    return true;
+  }
+
+  return false;
+}
 
 // ============================================================================
 // 6. TYPE GUARDS Y VALIDADORES EN RUNTIME
@@ -457,6 +715,51 @@ export function validateDocumentImagesRecursively(node: unknown): boolean {
   return true;
 }
 
+/**
+ * Validador recursivo integral de árbol de nodos canónicos.
+ * Verifica en profundidad:
+ * 1. Todos los nodos `documentImage` satisfacen `isDocumentImageNode`.
+ * 2. Todas las marcas `link` en nodos de texto poseen URLs seguras según `isValidLinkHref`.
+ */
+export function validateDocumentNodesRecursively(node: unknown): boolean {
+  if (!node || typeof node !== "object") return true;
+  const candidate = node as {
+    type?: unknown;
+    marks?: Array<{ type?: unknown; attrs?: { href?: unknown } }>;
+    content?: unknown[];
+  };
+
+  // Validar nodos de imagen y galería editorial
+  if (candidate.type === "documentImage") {
+    return isDocumentImageNode(candidate);
+  }
+  if (candidate.type === "editorialGallery") {
+    return isEditorialGalleryNode(candidate);
+  }
+
+  // Validar marcas de enlace en nodos (ej. text)
+  if (Array.isArray(candidate.marks)) {
+    for (const mark of candidate.marks) {
+      if (mark && typeof mark === "object" && mark.type === "link") {
+        if (!isValidLinkHref(mark.attrs?.href)) {
+          return false;
+        }
+      }
+    }
+  }
+
+  // Validar recursivamente hijos
+  if (Array.isArray(candidate.content)) {
+    for (const child of candidate.content) {
+      if (!validateDocumentNodesRecursively(child)) {
+        return false;
+      }
+    }
+  }
+
+  return true;
+}
+
 export function isDocumentJSON(val: unknown): val is DocumentJSON {
   if (!val || typeof val !== "object") return false;
   const candidate = val as Partial<DocumentJSON>;
@@ -471,8 +774,8 @@ export function isDocumentJSON(val: unknown): val is DocumentJSON {
     return false;
   }
 
-  // Validación recursiva en profundidad de imágenes en toda la jerarquía documental
-  return validateDocumentImagesRecursively(candidate.doc);
+  // Validación recursiva en profundidad de nodos (imágenes y enlaces) en toda la jerarquía documental
+  return validateDocumentNodesRecursively(candidate.doc);
 }
 
 export function isHeadingNode(node: unknown): node is HeadingNode {
@@ -498,6 +801,47 @@ export function isOrderedListNode(node: unknown): node is OrderedListNode {
   if (!node || typeof node !== "object") return false;
   const n = node as Partial<OrderedListNode>;
   return n.type === "orderedList" && Array.isArray(n.content);
+}
+
+export function isBlockquoteNode(node: unknown): node is BlockquoteNode {
+  if (!node || typeof node !== "object") return false;
+  return (node as Partial<BlockquoteNode>).type === "blockquote";
+}
+
+export function isHorizontalRuleNode(node: unknown): node is HorizontalRuleNode {
+  if (!node || typeof node !== "object") return false;
+  return (node as Partial<HorizontalRuleNode>).type === "horizontalRule";
+}
+
+export function isEditorialColumnsNode(node: unknown): node is EditorialColumnsNode {
+  if (!node || typeof node !== "object") return false;
+  const n = node as Partial<EditorialColumnsNode>;
+  return n.type === "editorialColumns" && Array.isArray(n.content);
+}
+
+export function isEditorialColumnNode(node: unknown): node is EditorialColumnNode {
+  if (!node || typeof node !== "object") return false;
+  const n = node as Partial<EditorialColumnNode>;
+  return n.type === "editorialColumn" && Array.isArray(n.content);
+}
+
+export function isEditorialGalleryNode(node: unknown): node is EditorialGalleryNode {
+  if (!node || typeof node !== "object") return false;
+  const n = node as Partial<EditorialGalleryNode>;
+  if (n.type !== "editorialGallery" || !n.attrs || typeof n.attrs !== "object") return false;
+  const images = n.attrs.images;
+  if (images !== undefined) {
+    if (!Array.isArray(images) || images.length > MAX_EDITORIAL_GALLERY_IMAGES) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function isLinkMark(mark: unknown): mark is LinkMark {
+  if (!mark || typeof mark !== "object") return false;
+  const m = mark as Partial<LinkMark>;
+  return m.type === "link" && typeof m.attrs?.href === "string" && isValidLinkHref(m.attrs.href);
 }
 
 // ============================================================================

@@ -32,3 +32,4 @@ export * from "./components/InfoTooltip";
 export * from "./components/page/error/ModuleGuard";
 export * from "./components/footer/GlobalFooter";
 export * from "./components/rich-text";
+export * from "./components/image-lightbox";
