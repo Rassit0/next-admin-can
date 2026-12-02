@@ -240,7 +240,7 @@ describe("document-news-adapter", () => {
       expect(html).toContain('data-asset-id="asset-123"');
       expect(html).toContain('src="https://ejemplo.com/foto.jpg"');
       expect(html).toContain("<figcaption>Estadio lleno</figcaption>");
-      expect(html).toContain("<blockquote><p>Gran victoria</p><cite>El DT</cite></blockquote>");
+      expect(html).toContain('<blockquote data-author="El DT"><p>Gran victoria</p></blockquote>');
       expect(html).toContain("<hr />");
     });
 
@@ -274,7 +274,7 @@ describe("document-news-adapter", () => {
       expect(result.isStructured).toBe(true);
       const html = result.initialContent as string;
       expect(html).toContain(
-        "<blockquote><p>Primer párrafo de la cita.</p><p>Segundo párrafo con más profundidad.</p><cite>Marcelo Bielsa</cite></blockquote>",
+        '<blockquote data-author="Marcelo Bielsa"><p>Primer párrafo de la cita.</p><p>Segundo párrafo con más profundidad.</p></blockquote>',
       );
     });
   });

@@ -20,6 +20,7 @@ import {
   EditorialColumnExtension,
 } from "@/ui/components/document-editor/extensions/editorial-columns";
 import { DocumentImageExtension } from "@/ui/components/document-editor/extensions/document-image";
+import { EditorialBlockquoteExtension } from "@/ui/components/document-editor/extensions/editorial-blockquote";
 import { EditorialColumnsView } from "@/ui/components/document-editor/views/EditorialColumnsView";
 import {
   documentEditorToNewsPayload,
@@ -751,6 +752,335 @@ describe("Fase 5.1 — Integridad Editorial Round-Trip (Contrato Real Backend)",
       expect(linkB).toHaveAttribute("href", "/present/renovacion-estadio-can");
       expect(linkA.getAttribute("href")).not.toMatch(/\s/);
       expect(linkB.getAttribute("href")).not.toMatch(/\/\//);
+    });
+  });
+
+  // ==========================================================================
+  // 5. FASE 5.2 — IMÁGENES INDIVIDUALES, TextImage/ImageText Y CITAS CON AUTOR
+  // ==========================================================================
+  describe("Fase 5.2 — Round-trip de imágenes individuales, TextImage/ImageText y citas editoriales", () => {
+    it("preserva radio de borde, encuadre focal, proporción y full-width de imagen individual en ciclo completo + Lightbox", () => {
+      const doc: DocumentJSON = {
+        schemaVersion: 1,
+        schemaType: "gestion360/document",
+        createdAt: "2026-12-02T00:00:00.000Z",
+        updatedAt: "2026-12-02T00:00:00.000Z",
+        doc: {
+          type: "doc",
+          content: [
+            {
+              type: "documentImage",
+              attrs: {
+                src: "https://cdn.can.org/hero.jpg",
+                assetId: "asset-hero-52",
+                alt: "Portada panorámica",
+                caption: "Vista del estadio",
+                layout: "full-width",
+                width: "100%",
+                radius: "24px",
+                fit: "cover",
+                positionX: 25,
+                positionY: 75,
+                frameRatio: "16/9",
+              },
+            },
+            {
+              type: "documentImage",
+              attrs: {
+                src: "https://cdn.can.org/cuadrada.jpg",
+                assetId: "asset-square-52",
+                alt: "Escudo oficial",
+                caption: null,
+                layout: "block-center",
+                width: "50%",
+                radius: "0px",
+                fit: "contain",
+                positionX: 50,
+                positionY: 50,
+                frameRatio: "1/1",
+              },
+            },
+          ],
+        },
+      };
+
+      const payload = documentEditorToNewsPayload({ json: doc, html: "" });
+      expect(payload.structuredContent.content).toHaveLength(2);
+      expect(payload.structuredContent.content[0].props).toMatchObject({
+        assetId: "asset-hero-52",
+        radius: "24px",
+        verticalAlignment: "stretch|frame:cover:25:75:16/9",
+      });
+      expect(payload.structuredContent.content[1].props).toMatchObject({
+        assetId: "asset-square-52",
+        radius: "0px",
+        size: "50%",
+        verticalAlignment: "frame:contain:50:50:1/1",
+      });
+
+      // Paso por validador estricto backend + rehidratación de assets
+      const persisted = simulateBackendPersistAndReload(payload.structuredContent, {
+        "asset-hero-52": "https://cdn.can.org/hero.jpg",
+        "asset-square-52": "https://cdn.can.org/cuadrada.jpg",
+      });
+
+      // 1. Recarga en editor
+      const reloaded = newsToDocumentEditorContent({ structuredContent: persisted });
+      const html = reloaded.initialContent as string;
+      expect(html).toContain('data-layout="full-width"');
+      expect(html).toContain('data-radius="24px"');
+      expect(html).toContain('data-frame-ratio="16/9"');
+      expect(html).toContain('data-position-x="25"');
+      expect(html).toContain('data-position-y="75"');
+      expect(html).toContain('data-radius="0px"');
+      expect(html).toContain('data-fit="contain"');
+      expect(html).toContain('data-frame-ratio="1/1"');
+
+      // 2. Renderizado público / vista previa (DocumentRenderer + Lightbox trigger)
+      const tree = normalizeDocumentSource({ structuredContent: persisted });
+      const onImageClick = jest.fn();
+      const { container } = render(
+        <DocumentRenderer tree={tree} onImageClick={onImageClick} />,
+      );
+
+      const figures = container.querySelectorAll('figure[data-node="documentImage"]');
+      expect(figures).toHaveLength(2);
+      expect(figures[0]).toHaveAttribute("data-layout", "full-width");
+      expect(figures[0]).toHaveAttribute("data-radius", "24px");
+      expect(figures[0]).toHaveAttribute("data-frame-ratio", "16/9");
+      expect(figures[0]).toHaveAttribute("data-position-x", "25");
+      expect(figures[0]).toHaveAttribute("data-position-y", "75");
+
+      const heroImg = figures[0].querySelector("img") as HTMLImageElement;
+      expect(heroImg.style.objectPosition).toBe("25% 75%");
+      expect(heroImg.style.objectFit).toBe("cover");
+      expect(heroImg.style.borderRadius).toBe("24px");
+
+      const squareImg = figures[1].querySelector("img") as HTMLImageElement;
+      expect(squareImg.style.objectFit).toBe("contain");
+      expect(squareImg.style.borderRadius).toBe("0px");
+
+      // Verifica que Lightbox sigue operativo al hacer clic
+      heroImg.click();
+      expect(onImageClick).toHaveBeenCalledWith(
+        "https://cdn.can.org/hero.jpg",
+        "Portada panorámica",
+        "Vista del estadio",
+      );
+    });
+
+    it("propaga y preserva imageSize, imageRadius y encuadre (imageVerticalAlignment) en TextImage e ImageText sin degradación silenciosa", () => {
+      const doc: DocumentJSON = {
+        schemaVersion: 1,
+        schemaType: "gestion360/document",
+        createdAt: "2026-12-02T00:00:00.000Z",
+        updatedAt: "2026-12-02T00:00:00.000Z",
+        doc: {
+          type: "doc",
+          content: [
+            {
+              type: "editorialColumns",
+              attrs: { columns: 2, ratio: "60-40", gap: "medium" },
+              content: [
+                {
+                  type: "editorialColumn",
+                  content: [
+                    {
+                      type: "paragraph",
+                      content: [{ type: "text", text: "Texto en columna izquierda." }],
+                    },
+                  ],
+                },
+                {
+                  type: "editorialColumn",
+                  content: [
+                    {
+                      type: "documentImage",
+                      attrs: {
+                        src: "https://cdn.can.org/split-right.jpg",
+                        assetId: "asset-split-1",
+                        alt: "Foto lateral",
+                        caption: "Lateral",
+                        layout: "block-center",
+                        width: "80%",
+                        radius: "24px",
+                        fit: "cover",
+                        positionX: 80,
+                        positionY: 20,
+                        frameRatio: "4/3",
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "editorialColumns",
+              attrs: { columns: 2, ratio: "50-50", gap: "medium" },
+              content: [
+                {
+                  type: "editorialColumn",
+                  content: [
+                    {
+                      type: "documentImage",
+                      attrs: {
+                        src: "https://cdn.can.org/split-left.jpg",
+                        assetId: "asset-split-2",
+                        alt: "Foto izquierda",
+                        caption: null,
+                        layout: "block-center",
+                        width: "75%",
+                        radius: "8px",
+                        fit: "contain",
+                        positionX: 50,
+                        positionY: 50,
+                        frameRatio: "1/1",
+                      },
+                    },
+                  ],
+                },
+                {
+                  type: "editorialColumn",
+                  content: [
+                    {
+                      type: "paragraph",
+                      content: [{ type: "text", text: "Texto en columna derecha." }],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      };
+
+      const payload = documentEditorToNewsPayload({ json: doc, html: "" });
+      expect(payload.structuredContent.content.map((b) => b.type)).toEqual([
+        "TextImage",
+        "ImageText",
+      ]);
+      expect(payload.structuredContent.content[0].props).toMatchObject({
+        assetId: "asset-split-1",
+        imageSize: "80%",
+        imageRadius: "24px",
+        imageVerticalAlignment: "frame:cover:80:20:4/3",
+      });
+      expect(payload.structuredContent.content[1].props).toMatchObject({
+        assetId: "asset-split-2",
+        imageSize: "75%",
+        imageRadius: "8px",
+        imageVerticalAlignment: "frame:contain:50:50:1/1",
+      });
+
+      const persisted = simulateBackendPersistAndReload(payload.structuredContent, {
+        "asset-split-1": "https://cdn.can.org/split-right.jpg",
+        "asset-split-2": "https://cdn.can.org/split-left.jpg",
+      });
+
+      // Recarga a DocumentEditor HTML
+      const reloaded = newsToDocumentEditorContent({ structuredContent: persisted });
+      const html = reloaded.initialContent as string;
+      expect(html).toContain('data-width="80%"');
+      expect(html).toContain('data-radius="24px"');
+      expect(html).toContain('data-frame-ratio="4/3"');
+      expect(html).toContain('data-position-x="80"');
+      expect(html).toContain('data-position-y="20"');
+      expect(html).toContain('data-radius="8px"');
+      expect(html).toContain('data-fit="contain"');
+
+      // Renderizado final en DocumentRenderer
+      const tree = normalizeDocumentSource({ structuredContent: persisted });
+      const { container } = render(<DocumentRenderer tree={tree} />);
+      const figures = container.querySelectorAll('figure[data-node="documentImage"]');
+      expect(figures).toHaveLength(2);
+      expect(figures[0]).toHaveAttribute("data-radius", "24px");
+      expect(figures[0]).toHaveAttribute("data-frame-ratio", "4/3");
+      expect(figures[1]).toHaveAttribute("data-radius", "8px");
+      expect(figures[1]).toHaveAttribute("data-fit", "contain");
+    });
+
+    it("persiste, recarga y renderiza citas con autor (Quote.author) y sin autor sin duplicar texto", () => {
+      const doc: DocumentJSON = {
+        schemaVersion: 1,
+        schemaType: "gestion360/document",
+        createdAt: "2026-12-02T00:00:00.000Z",
+        updatedAt: "2026-12-02T00:00:00.000Z",
+        doc: {
+          type: "doc",
+          content: [
+            {
+              type: "blockquote",
+              attrs: { author: "Comité Editorial CAN" },
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "Primer pensamiento institucional." }],
+                },
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "Segunda línea de la cita." }],
+                },
+              ],
+            },
+            {
+              type: "blockquote",
+              attrs: { author: null },
+              content: [
+                {
+                  type: "paragraph",
+                  content: [{ type: "text", text: "Cita sin autor explícito." }],
+                },
+              ],
+            },
+          ],
+        },
+      };
+
+      const payload = documentEditorToNewsPayload({ json: doc, html: "" });
+      expect(payload.structuredContent.content).toHaveLength(2);
+      expect(payload.structuredContent.content[0]).toMatchObject({
+        type: "Quote",
+        props: {
+          quote: "Primer pensamiento institucional.\n\nSegunda línea de la cita.",
+          author: "Comité Editorial CAN",
+        },
+      });
+      expect(payload.structuredContent.content[1]).toMatchObject({
+        type: "Quote",
+        props: {
+          quote: "Cita sin autor explícito.",
+        },
+      });
+      expect(payload.structuredContent.content[1].props?.author).toBeUndefined();
+
+      // Persistencia simulando backend real (root: {}, whitelist Quote)
+      const persisted = simulateBackendPersistAndReload(payload.structuredContent, {});
+
+      // Recarga en DocumentEditor real con EditorialBlockquoteExtension
+      const reloaded = newsToDocumentEditorContent({ structuredContent: persisted });
+      const editor = new Editor({
+        extensions: [Document, Paragraph, Text, EditorialBlockquoteExtension],
+        content: reloaded.initialContent as string,
+      });
+
+      const reloadedJson = editor.getJSON();
+      expect(reloadedJson.content?.[0]?.type).toBe("blockquote");
+      expect(reloadedJson.content?.[0]?.attrs?.author).toBe("Comité Editorial CAN");
+      expect(reloadedJson.content?.[0]?.content).toHaveLength(2);
+      // El autor NO debe haberse mezclado dentro del cuerpo de la cita
+      expect(editor.getText()).not.toContain("Comité Editorial CAN");
+      expect(reloadedJson.content?.[1]?.attrs?.author).toBeNull();
+      editor.destroy();
+
+      // Renderizado público en DocumentRenderer
+      const tree = normalizeDocumentSource({ structuredContent: persisted });
+      const { container } = render(<DocumentRenderer tree={tree} />);
+      const quotes = container.querySelectorAll("blockquote");
+      expect(quotes).toHaveLength(2);
+      expect(quotes[0].querySelector("footer")?.textContent).toContain(
+        "Comité Editorial CAN",
+      );
+      expect(quotes[1].querySelector("footer")).toBeNull();
     });
   });
 });

@@ -19,7 +19,11 @@ import {
   getGalleryItemClasses,
   resolveMosaicVariant,
 } from "../utils/gallery-layout";
-import { getGalleryImageVisualStyles } from "../utils/gallery-image-presentation";
+import {
+  getDocumentImageFrameAspectClass,
+  getGalleryImageVisualStyles,
+  normalizeDocumentImageFrameRatio,
+} from "../utils/gallery-image-presentation";
 import { sanitizeSafeImageSrc } from "../utils/document-sanitizer";
 import { cn } from "@/lib/utils";
 
@@ -201,10 +205,124 @@ function renderImage(
   const safeSrc = sanitizeSafeImageSrc(node.attrs?.src);
   const safeWidth = getSafeCssLength(node.attrs?.width);
   const safeRadius = getSafeCssLength(node.attrs?.radius);
+  const frameRatio = normalizeDocumentImageFrameRatio(node.attrs?.frameRatio);
+  const frameAspectClass = getDocumentImageFrameAspectClass(frameRatio);
+  const hasCustomFrameRatio = Boolean(frameAspectClass);
+  const visualStyles = getGalleryImageVisualStyles({
+    fit: node.attrs?.fit,
+    positionX: node.attrs?.positionX,
+    positionY: node.attrs?.positionY,
+  });
+  const isContainMode = visualStyles.presentation.fit === "contain";
 
   const isFloatLeft = layout === "float-left";
   const isFloatRight = layout === "float-right";
   const isFullWidth = layout === "full-width";
+  const resolvedRadius =
+    safeRadius || (isFloatLeft || isFloatRight ? "12px" : "16px");
+  const resolvedBlockWidth = isFullWidth ? "100%" : safeWidth || "100%";
+
+  const renderInteractiveImage = (isFloating: boolean) => {
+    if (!safeSrc) {
+      return (
+        <div
+          className="flex items-center justify-center bg-muted/60 text-muted-foreground text-xs uppercase tracking-wider min-h-[140px] border border-dashed border-border"
+          style={{
+            width: isFloating ? "100%" : resolvedBlockWidth,
+            borderRadius: resolvedRadius,
+          }}
+        >
+          Imagen no disponible
+        </div>
+      );
+    }
+
+    const imgAlt = node.attrs?.alt || "";
+    const imgProps = {
+      src: safeSrc,
+      loading: "lazy" as const,
+      role: onImageClick ? ("button" as const) : undefined,
+      tabIndex: onImageClick ? 0 : undefined,
+      "aria-label": onImageClick
+        ? `Ampliar ${imgAlt || "imagen"}`
+        : undefined,
+      onClick: () =>
+        onImageClick?.(
+          safeSrc,
+          node.attrs?.alt || undefined,
+          node.attrs?.caption || undefined,
+        ),
+      onKeyDown: onImageClick
+        ? (e: React.KeyboardEvent<HTMLImageElement>) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              onImageClick(
+                safeSrc,
+                node.attrs?.alt || undefined,
+                node.attrs?.caption || undefined,
+              );
+            }
+          }
+        : undefined,
+    };
+
+    if (hasCustomFrameRatio) {
+      return (
+        <div
+          className={cn(
+            "relative block overflow-hidden shadow-sm max-w-full",
+            frameAspectClass,
+            visualStyles.frameClassName,
+          )}
+          style={{
+            width: isFloating ? "100%" : resolvedBlockWidth,
+            maxWidth: "100%",
+            aspectRatio: frameRatio,
+            borderRadius: resolvedRadius,
+          }}
+        >
+          <img
+            {...imgProps}
+            alt={imgAlt}
+            className={cn(
+              "absolute inset-0 w-full h-full transition-transform duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-neon",
+              visualStyles.imgClassName,
+              onImageClick && "cursor-pointer hover:scale-[1.01]",
+            )}
+            style={{
+              ...visualStyles.imgStyle,
+              borderRadius: resolvedRadius,
+            }}
+          />
+        </div>
+      );
+    }
+
+    return (
+      <img
+        {...imgProps}
+        alt={imgAlt}
+        className={cn(
+          isFloating
+            ? "w-full h-auto shadow-sm transition-transform duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-neon"
+            : "h-auto shadow-sm max-w-full transition-transform duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-neon",
+          visualStyles.imgClassName,
+          isContainMode && "bg-muted/30",
+          onImageClick && "cursor-pointer hover:scale-[1.01]",
+        )}
+        style={{
+          ...visualStyles.imgStyle,
+          ...(isFloating
+            ? {}
+            : {
+                width: resolvedBlockWidth,
+                maxWidth: "100%",
+              }),
+          borderRadius: resolvedRadius,
+        }}
+      />
+    );
+  };
 
   if (isFloatLeft || isFloatRight) {
     const floatClasses = isFloatLeft
@@ -218,64 +336,18 @@ function renderImage(
         data-node="documentImage"
         data-layout={layout}
         data-asset-id={node.attrs?.assetId || undefined}
+        data-radius={safeRadius || undefined}
+        data-fit={visualStyles.presentation.fit}
+        data-position-x={visualStyles.presentation.positionX}
+        data-position-y={visualStyles.presentation.positionY}
+        data-frame-ratio={frameRatio}
         className={cn("editorial-figure relative group", floatClasses, customClassName)}
         style={{
           width: safeWidth && safeWidth !== "100%" ? safeWidth : "340px",
           maxWidth: "100%",
         }}
       >
-        {safeSrc ? (
-          <img
-            src={safeSrc}
-            alt={node.attrs?.alt || ""}
-            loading="lazy"
-            role={onImageClick ? "button" : undefined}
-            tabIndex={onImageClick ? 0 : undefined}
-            aria-label={
-              onImageClick
-                ? `Ampliar ${node.attrs?.alt || "imagen"}`
-                : undefined
-            }
-            onClick={() =>
-              onImageClick?.(
-                safeSrc,
-                node.attrs?.alt || undefined,
-                node.attrs?.caption || undefined,
-              )
-            }
-            onKeyDown={
-              onImageClick
-                ? (e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onImageClick(
-                        safeSrc,
-                        node.attrs?.alt || undefined,
-                        node.attrs?.caption || undefined,
-                      );
-                    }
-                  }
-                : undefined
-            }
-            className={cn(
-              "w-full h-auto object-cover shadow-sm transition-transform duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-neon",
-              onImageClick && "cursor-pointer hover:scale-[1.01]",
-            )}
-            style={{
-              borderRadius: safeRadius || "12px",
-            }}
-          />
-        ) : (
-          <div
-            className="flex items-center justify-center bg-muted/60 text-muted-foreground text-xs uppercase tracking-wider min-h-[140px] border border-dashed border-border"
-            style={{
-              width: "100%",
-              borderRadius: safeRadius || "12px",
-            }}
-          >
-            Imagen no disponible
-          </div>
-        )}
+        {renderInteractiveImage(true)}
         {node.attrs?.caption && (
           <figcaption className="doc-image-caption mt-2 text-center text-xs text-muted-foreground italic leading-normal">
             {node.attrs.caption}
@@ -292,6 +364,11 @@ function renderImage(
       data-node="documentImage"
       data-layout={isFullWidth ? "full-width" : "block-center"}
       data-asset-id={node.attrs?.assetId || undefined}
+      data-radius={safeRadius || undefined}
+      data-fit={visualStyles.presentation.fit}
+      data-position-x={visualStyles.presentation.positionX}
+      data-position-y={visualStyles.presentation.positionY}
+      data-frame-ratio={frameRatio}
       className={cn(
         "editorial-figure doc-image flex flex-col items-center justify-center clear-both relative group",
         isFullWidth
@@ -300,68 +377,15 @@ function renderImage(
         customClassName,
       )}
       style={{
-        width: isFullWidth ? "100%" : safeWidth || "100%",
+        width: resolvedBlockWidth,
         maxWidth: "100%",
       }}
     >
-      {safeSrc ? (
-        <img
-          src={safeSrc}
-          alt={node.attrs?.alt || ""}
-          loading="lazy"
-          role={onImageClick ? "button" : undefined}
-          tabIndex={onImageClick ? 0 : undefined}
-          aria-label={
-            onImageClick
-              ? `Ampliar ${node.attrs?.alt || "imagen"}`
-              : undefined
-          }
-          onClick={() =>
-            onImageClick?.(
-              safeSrc,
-              node.attrs?.alt || undefined,
-              node.attrs?.caption || undefined,
-            )
-          }
-          onKeyDown={
-            onImageClick
-              ? (e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    onImageClick(
-                      safeSrc,
-                      node.attrs?.alt || undefined,
-                      node.attrs?.caption || undefined,
-                    );
-                  }
-                }
-              : undefined
-          }
-          className={cn(
-            "h-auto object-cover shadow-sm max-w-full transition-transform duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-neon",
-            onImageClick && "cursor-pointer hover:scale-[1.01]",
-          )}
-          style={{
-            width: isFullWidth ? "100%" : safeWidth || "100%",
-            maxWidth: "100%",
-            borderRadius: safeRadius || "16px",
-          }}
-        />
-      ) : (
-        <div
-          className="flex items-center justify-center bg-muted/60 text-muted-foreground text-xs uppercase tracking-wider min-h-[150px] border border-dashed border-border"
-          style={{
-            width: isFullWidth ? "100%" : safeWidth || "100%",
-            borderRadius: safeRadius || "16px",
-          }}
-        >
-          Imagen no disponible
-        </div>
-      )}
+      {renderInteractiveImage(false)}
       {node.attrs?.caption && (
         <figcaption
           className="doc-image-caption mt-2 text-center text-xs sm:text-sm italic text-muted-foreground leading-normal"
-          style={{ width: isFullWidth ? "100%" : safeWidth || "100%" }}
+          style={{ width: resolvedBlockWidth }}
         >
           {node.attrs.caption}
         </figcaption>

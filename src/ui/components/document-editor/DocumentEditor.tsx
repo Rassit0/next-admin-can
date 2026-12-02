@@ -619,7 +619,13 @@ export function DocumentEditor({
    * para alimentar atributos de un nodo contenedor existente sin crear imágenes sueltas.
    */
   const uploadAssetFile = useCallback(
-    async (file: File): Promise<DocumentImageUploadResult> => {
+    async (
+      file: File,
+      options?: {
+        signal?: AbortSignal;
+        onProgress?: (progress: number) => void;
+      },
+    ): Promise<DocumentImageUploadResult> => {
       if (!onImageUpload) {
         const err = new Error(
           "No se ha configurado un adaptador de subida de imágenes (onImageUpload).",
@@ -639,46 +645,73 @@ export function DocumentEditor({
       const abortController = new AbortController();
       const targetSessionId = sessionIdRef.current;
 
+      const handleExternalAbort = () => {
+        try {
+          abortController.abort();
+        } catch {
+          // ignore
+        }
+      };
+
+      if (options?.signal) {
+        if (options.signal.aborted) {
+          const abortErr = new Error("Subida cancelada por el usuario.");
+          abortErr.name = "AbortError";
+          throw abortErr;
+        }
+        options.signal.addEventListener("abort", handleExternalAbort, { once: true });
+      }
+
       const uploadContext: DocumentImageUploadContext = {
         uploadId,
         sessionId: targetSessionId,
         entityId: entityIdRef.current,
         signal: abortController.signal,
-        onProgress: () => {
-          // Progreso gestionado por el bloque consumidor
+        onProgress: (progress: number) => {
+          options?.onProgress?.(progress);
         },
       };
 
-      const result = await onImageUpload(file, uploadContext);
+      try {
+        const result = await onImageUpload(file, uploadContext);
 
-      if (sessionIdRef.current !== targetSessionId) {
-        throw new Error("La sesión de edición cambió durante la carga de la imagen.");
-      }
+        if (abortController.signal.aborted || options?.signal?.aborted) {
+          const abortErr = new Error("Subida cancelada por el usuario.");
+          abortErr.name = "AbortError";
+          throw abortErr;
+        }
 
-      if (!result || !isValidPersistentImageSrc(result.src)) {
-        const err = new Error(
-          "El adaptador devolvió una URL persistente no autorizada o malformada.",
-        );
-        onImageUploadError?.(err, file, uploadId);
-        throw err;
-      }
+        if (sessionIdRef.current !== targetSessionId) {
+          throw new Error("La sesión de edición cambió durante la carga de la imagen.");
+        }
 
-      if (
-        result.width !== undefined &&
-        result.width !== null &&
-        (typeof result.width !== "number" || isNaN(result.width) || result.width <= 0)
-      ) {
-        throw new Error("El adaptador devolvió un ancho (width) numérico no válido.");
-      }
-      if (
-        result.height !== undefined &&
-        result.height !== null &&
-        (typeof result.height !== "number" || isNaN(result.height) || result.height <= 0)
-      ) {
-        throw new Error("El adaptador devolvió un alto (height) numérico no válido.");
-      }
+        if (!result || !isValidPersistentImageSrc(result.src)) {
+          const err = new Error(
+            "El adaptador devolvió una URL persistente no autorizada o malformada.",
+          );
+          onImageUploadError?.(err, file, uploadId);
+          throw err;
+        }
 
-      return result;
+        if (
+          result.width !== undefined &&
+          result.width !== null &&
+          (typeof result.width !== "number" || isNaN(result.width) || result.width <= 0)
+        ) {
+          throw new Error("El adaptador devolvió un ancho (width) numérico no válido.");
+        }
+        if (
+          result.height !== undefined &&
+          result.height !== null &&
+          (typeof result.height !== "number" || isNaN(result.height) || result.height <= 0)
+        ) {
+          throw new Error("El adaptador devolvió un alto (height) numérico no válido.");
+        }
+
+        return result;
+      } finally {
+        options?.signal?.removeEventListener("abort", handleExternalAbort);
+      }
     },
     [onImageUpload, onImageUploadError, imageUploadOptions],
   );

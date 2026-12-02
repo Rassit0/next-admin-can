@@ -24,7 +24,12 @@ import type {
   TextAlignment,
 } from "../types/document-schema";
 import { MAX_EDITORIAL_GALLERY_IMAGES } from "../types/document-schema";
-import { resolveGalleryImagePresentation } from "../utils/gallery-image-presentation";
+import {
+  normalizeDocumentImageFrameRatio,
+  normalizeDocumentImageRadius,
+  parseImagePresentationFromVerticalAlignment,
+  resolveGalleryImagePresentation,
+} from "../utils/gallery-image-presentation";
 import {
   isMosaicColumnsValue,
   resolveMosaicVariant,
@@ -331,6 +336,14 @@ function convertDocumentJSONToNodes(
           ? (attrs.layout as DocumentImageLayout)
           : "block-center";
 
+        const presentation = resolveGalleryImagePresentation({
+          fit: attrs.fit,
+          positionX: attrs.positionX,
+          positionY: attrs.positionY,
+        });
+        const frameRatio = normalizeDocumentImageFrameRatio(attrs.frameRatio);
+        const radius = normalizeDocumentImageRadius(attrs.radius);
+
         result.push({
           type: "image",
           id: createDeterministicId("img", path, attrs.uploadId),
@@ -342,6 +355,11 @@ function convertDocumentJSONToNodes(
             layout,
             width: attrs.width ?? null,
             height: attrs.height ?? null,
+            radius: radius ?? null,
+            fit: presentation.fit,
+            positionX: presentation.positionX,
+            positionY: presentation.positionY,
+            frameRatio,
             alignment:
               layout === "float-left"
                 ? "flex-start"
@@ -484,12 +502,18 @@ function convertDocumentJSONToNodes(
           [...path, "quote"],
         );
         const quoteText = extractPlainTextFromNodes(childNodes);
+        const blockquoteAttrs = (node as { attrs?: { author?: unknown } }).attrs;
+        const author =
+          typeof blockquoteAttrs?.author === "string" &&
+          blockquoteAttrs.author.trim().length > 0
+            ? blockquoteAttrs.author.trim()
+            : null;
 
         result.push({
           type: "quote",
           id: createDeterministicId("quote", path),
           attrs: {
-            author: null,
+            author,
           },
           content: childNodes,
           quoteText,
@@ -736,6 +760,9 @@ function convertPuckBlocksToNodes(
         const explicitLayout =
           typeof props.layout === "string" ? props.layout : null;
 
+        const parsedPresentation =
+          parseImagePresentationFromVerticalAlignment(verticalAlignment);
+
         let layout: DocumentImageLayout = "block-center";
         if (
           explicitLayout === "float-left" ||
@@ -748,7 +775,7 @@ function convertPuckBlocksToNodes(
           layout = "float-left";
         } else if (alignment === "flex-end" || alignment === "right") {
           layout = "float-right";
-        } else if (verticalAlignment === "stretch") {
+        } else if (parsedPresentation.isFullWidth) {
           layout = "full-width";
         }
 
@@ -775,15 +802,15 @@ function convertPuckBlocksToNodes(
                 ? props.size
                 : null,
             height: null,
-            radius: typeof props.radius === "string" ? props.radius : null,
+            radius:
+              normalizeDocumentImageRadius(props.radius) ??
+              (typeof props.radius === "string" ? props.radius : null),
+            fit: parsedPresentation.fit,
+            positionX: parsedPresentation.positionX,
+            positionY: parsedPresentation.positionY,
+            frameRatio: parsedPresentation.frameRatio,
             alignment: alignment as "flex-start" | "center" | "flex-end" | null,
-            verticalAlignment:
-              verticalAlignment === "flex-start" ||
-              verticalAlignment === "center" ||
-              verticalAlignment === "flex-end" ||
-              verticalAlignment === "stretch"
-                ? verticalAlignment
-                : null,
+            verticalAlignment: parsedPresentation.baseVerticalAlignment,
           },
         });
         break;
@@ -806,6 +833,14 @@ function convertPuckBlocksToNodes(
         const ratio: EditorialColumnsRatio =
           props.layout === "60-40" ? "60-40" : "50-50";
 
+        const imageVerticalAlignment =
+          typeof props.imageVerticalAlignment === "string"
+            ? props.imageVerticalAlignment
+            : null;
+        const parsedPresentation = parseImagePresentationFromVerticalAlignment(
+          imageVerticalAlignment,
+        );
+
         const imageNode: NormalizedImageNode = {
           type: "image",
           id: `${blockId}-img`,
@@ -821,9 +856,14 @@ function convertPuckBlocksToNodes(
                 ? props.imageSize
                 : null,
             radius:
-              typeof props.imageRadius === "string"
+              normalizeDocumentImageRadius(props.imageRadius) ??
+              (typeof props.imageRadius === "string"
                 ? props.imageRadius
-                : null,
+                : null),
+            fit: parsedPresentation.fit,
+            positionX: parsedPresentation.positionX,
+            positionY: parsedPresentation.positionY,
+            frameRatio: parsedPresentation.frameRatio,
             alignment: "center",
           },
         };
@@ -1441,6 +1481,16 @@ function processParsedHtmlElements(
         layout = "full-width";
       }
 
+      const presentation = resolveGalleryImagePresentation({
+        fit: attribs["data-fit"],
+        positionX: attribs["data-position-x"],
+        positionY: attribs["data-position-y"],
+      });
+      const frameRatio = normalizeDocumentImageFrameRatio(
+        attribs["data-frame-ratio"],
+      );
+      const radius = normalizeDocumentImageRadius(attribs["data-radius"]);
+
       result.push({
         type: "image",
         id: createDeterministicId("img", path),
@@ -1452,6 +1502,11 @@ function processParsedHtmlElements(
           layout,
           width: attribs["data-width"] || null,
           height: null,
+          radius: radius ?? null,
+          fit: presentation.fit,
+          positionX: presentation.positionX,
+          positionY: presentation.positionY,
+          frameRatio,
           alignment:
             layout === "float-left"
               ? "flex-start"
@@ -1576,12 +1631,15 @@ function processParsedHtmlElements(
 
     // 6. Citas (<blockquote>)
     if (tagName === "blockquote") {
-      let author: string | null = null;
+      let author: string | null = attribs["data-author"]?.trim() || null;
       const remainingChildren: Array<ParsedHtmlElement | string> = [];
 
       for (const ch of item.children) {
         if (typeof ch !== "string" && ch.tagName === "cite") {
-          author = extractTextFromParsedElement(ch).trim();
+          const citeText = extractTextFromParsedElement(ch).trim();
+          if (citeText) {
+            author = citeText;
+          }
         } else {
           remainingChildren.push(ch);
         }

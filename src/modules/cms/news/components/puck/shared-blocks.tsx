@@ -11,7 +11,11 @@ import {
   isMosaicColumnsValue,
   resolveMosaicVariant,
 } from "@/ui/components/document-editor/utils/gallery-layout";
-import { getGalleryImageVisualStyles } from "@/ui/components/document-editor/utils/gallery-image-presentation";
+import {
+  getDocumentImageFrameAspectClass,
+  getGalleryImageVisualStyles,
+  parseImagePresentationFromVerticalAlignment,
+} from "@/ui/components/document-editor/utils/gallery-image-presentation";
 
 export type HeadingBlockProps = {
   text: string | React.ReactNode;
@@ -138,6 +142,17 @@ export const ImageBlock = ({
   radius,
   layout,
 }: ImageBlockProps) => {
+  const parsedPresentation =
+    parseImagePresentationFromVerticalAlignment(verticalAlignment);
+  const frameAspectClass = getDocumentImageFrameAspectClass(
+    parsedPresentation.frameRatio,
+  );
+  const visualStyles = getGalleryImageVisualStyles({
+    fit: parsedPresentation.fit,
+    positionX: parsedPresentation.positionX,
+    positionY: parsedPresentation.positionY,
+  });
+
   // Inferir layout desde prop explícito o mapeado de alineación Puck
   const isFloatLeft =
     layout === "float-left" || (!layout && alignment === "flex-start");
@@ -148,7 +163,80 @@ export const ImageBlock = ({
     (!layout &&
       !isFloatLeft &&
       !isFloatRight &&
-      (verticalAlignment === "stretch" || size === "100%"));
+      (parsedPresentation.isFullWidth || size === "100%"));
+  const resolvedRadius =
+    radius || (isFloatLeft || isFloatRight ? "12px" : "16px");
+  const resolvedWidth = isFullWidth ? "100%" : size || "100%";
+
+  const renderFramedImg = (isFloating: boolean) => {
+    if (!url) {
+      return isFloating ? (
+        <div
+          className="flex items-center justify-center bg-muted/60 text-muted-foreground text-xs uppercase tracking-wider min-h-[140px] border border-dashed border-border"
+          style={{
+            width: "100%",
+            borderRadius: resolvedRadius,
+          }}
+        >
+          Imagen pendiente
+        </div>
+      ) : (
+        <div
+          style={{
+            background: "#ccc",
+            width: resolvedWidth,
+            height: "100%",
+            minHeight: "150px",
+            borderRadius: resolvedRadius,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            textTransform: "uppercase",
+            fontSize: "0.875rem",
+          }}
+        >
+          Imagen pendiente
+        </div>
+      );
+    }
+
+    if (frameAspectClass) {
+      return (
+        <div
+          className={`relative block overflow-hidden shadow-sm max-w-full ${frameAspectClass} ${visualStyles.frameClassName}`}
+          style={{
+            width: isFloating ? "100%" : resolvedWidth,
+            maxWidth: "100%",
+            aspectRatio: parsedPresentation.frameRatio,
+            borderRadius: resolvedRadius,
+          }}
+        >
+          <img
+            src={url}
+            alt={alt || ""}
+            className={`absolute inset-0 w-full h-full ${visualStyles.imgClassName}`}
+            style={{
+              ...visualStyles.imgStyle,
+              borderRadius: resolvedRadius,
+            }}
+          />
+        </div>
+      );
+    }
+
+    return (
+      <img
+        src={url}
+        alt={alt || ""}
+        className={`${isFloating ? "w-full" : ""} h-auto shadow-sm transition-shadow ${visualStyles.imgClassName}`}
+        style={{
+          ...visualStyles.imgStyle,
+          ...(isFloating ? {} : { width: resolvedWidth, maxWidth: "100%" }),
+          borderRadius: resolvedRadius,
+        }}
+      />
+    );
+  };
 
   if (isFloatLeft || isFloatRight) {
     const floatClasses = isFloatLeft
@@ -165,26 +253,7 @@ export const ImageBlock = ({
           maxWidth: "100%",
         }}
       >
-        {url ? (
-          <img
-            src={url}
-            alt={alt || ""}
-            className="w-full h-auto object-cover shadow-sm transition-shadow"
-            style={{
-              borderRadius: radius || "12px",
-            }}
-          />
-        ) : (
-          <div
-            className="flex items-center justify-center bg-muted/60 text-muted-foreground text-xs uppercase tracking-wider min-h-[140px] border border-dashed border-border"
-            style={{
-              width: "100%",
-              borderRadius: radius || "12px",
-            }}
-          >
-            Imagen pendiente
-          </div>
-        )}
+        {renderFramedImg(true)}
         {caption && (
           <figcaption className="doc-image-caption mt-2 text-center text-xs text-muted-foreground italic leading-normal">
             {caption}
@@ -205,44 +274,16 @@ export const ImageBlock = ({
       data-layout={isFullWidth ? "full-width" : "block-center"}
       style={{
         margin: "24px auto",
-        width: isFullWidth ? "100%" : size || "100%",
+        width: resolvedWidth,
         maxWidth: "100%",
-        justifyContent: verticalAlignment || "center",
+        justifyContent: parsedPresentation.baseVerticalAlignment || "center",
       }}
     >
-      {url ? (
-        <img
-          src={url}
-          alt={alt || ""}
-          className="h-auto object-cover shadow-sm"
-          style={{
-            width: isFullWidth ? "100%" : size || "100%",
-            maxWidth: "100%",
-            borderRadius: radius || "16px",
-          }}
-        />
-      ) : (
-        <div
-          style={{
-            background: "#ccc",
-            width: isFullWidth ? "100%" : size || "100%",
-            height: "100%",
-            minHeight: "150px",
-            borderRadius: radius || "16px",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            textTransform: "uppercase",
-            fontSize: "0.875rem",
-          }}
-        >
-          Imagen pendiente
-        </div>
-      )}
+      {renderFramedImg(false)}
       {caption && (
         <figcaption
           className="doc-image-caption mt-2 text-center text-sm text-muted-foreground italic leading-normal"
-          style={{ width: isFullWidth ? "100%" : size || "100%" }}
+          style={{ width: resolvedWidth }}
         >
           {caption}
         </figcaption>
@@ -263,6 +304,90 @@ export type TextImageBlockProps = {
   imageRadius?: string;
 };
 
+function renderSplitImageContent({
+  url,
+  alt,
+  imageSize,
+  imageVerticalAlignment,
+  imageRadius,
+}: Pick<
+  TextImageBlockProps,
+  "url" | "alt" | "imageSize" | "imageVerticalAlignment" | "imageRadius"
+>) {
+  const parsedPresentation = parseImagePresentationFromVerticalAlignment(
+    imageVerticalAlignment,
+  );
+  const frameAspectClass = getDocumentImageFrameAspectClass(
+    parsedPresentation.frameRatio,
+  );
+  const visualStyles = getGalleryImageVisualStyles({
+    fit: parsedPresentation.fit,
+    positionX: parsedPresentation.positionX,
+    positionY: parsedPresentation.positionY,
+  });
+  const resolvedRadius = imageRadius || "16px";
+  const resolvedWidth = imageSize || "100%";
+
+  if (!url) {
+    return (
+      <div
+        style={{
+          background: "#ccc",
+          width: resolvedWidth,
+          height: "100%",
+          minHeight: "150px",
+          borderRadius: resolvedRadius,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          textTransform: "uppercase",
+          fontSize: "0.875rem",
+        }}
+      >
+        Imagen pendiente
+      </div>
+    );
+  }
+
+  if (frameAspectClass) {
+    return (
+      <div
+        className={`relative block overflow-hidden max-w-full ${frameAspectClass} ${visualStyles.frameClassName}`}
+        style={{
+          width: resolvedWidth,
+          maxWidth: "100%",
+          aspectRatio: parsedPresentation.frameRatio,
+          borderRadius: resolvedRadius,
+        }}
+      >
+        <img
+          src={url}
+          alt={alt || ""}
+          className={`absolute inset-0 w-full h-full ${visualStyles.imgClassName}`}
+          style={{
+            ...visualStyles.imgStyle,
+            borderRadius: resolvedRadius,
+          }}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={url}
+      alt={alt || ""}
+      className={visualStyles.imgClassName}
+      style={{
+        ...visualStyles.imgStyle,
+        width: resolvedWidth,
+        maxWidth: "100%",
+        borderRadius: resolvedRadius,
+      }}
+    />
+  );
+}
+
 export const TextImageBlock = ({
   text,
   url,
@@ -273,6 +398,9 @@ export const TextImageBlock = ({
   imageVerticalAlignment,
   imageRadius,
 }: TextImageBlockProps) => {
+  const parsedPresentation = parseImagePresentationFromVerticalAlignment(
+    imageVerticalAlignment,
+  );
   return (
     <div
       style={{
@@ -289,37 +417,16 @@ export const TextImageBlock = ({
           display: "flex",
           flexDirection: "column",
           alignItems: imageAlignment || "center",
-          justifyContent: imageVerticalAlignment || "center",
+          justifyContent: parsedPresentation.baseVerticalAlignment || "center",
         }}
       >
-        {url ? (
-          <img
-            src={url}
-            alt={alt || ""}
-            style={{
-              width: imageSize || "100%",
-              maxWidth: "100%",
-              borderRadius: imageRadius || "16px",
-            }}
-          />
-        ) : (
-          <div
-            style={{
-              background: "#ccc",
-              width: imageSize || "100%",
-              height: "100%",
-              minHeight: "150px",
-              borderRadius: imageRadius || "16px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              textTransform: "uppercase",
-              fontSize: "0.875rem",
-            }}
-          >
-            Imagen pendiente
-          </div>
-        )}
+        {renderSplitImageContent({
+          url,
+          alt,
+          imageSize,
+          imageVerticalAlignment,
+          imageRadius,
+        })}
       </div>
       <RichTextContent
         content={typeof text === "string" ? sanitizeDocumentHtml(text) : text}
@@ -339,6 +446,9 @@ export const ImageTextBlock = ({
   imageVerticalAlignment,
   imageRadius,
 }: TextImageBlockProps) => {
+  const parsedPresentation = parseImagePresentationFromVerticalAlignment(
+    imageVerticalAlignment,
+  );
   return (
     <div
       style={{
@@ -354,37 +464,16 @@ export const ImageTextBlock = ({
           display: "flex",
           flexDirection: "column",
           alignItems: imageAlignment || "center",
-          justifyContent: imageVerticalAlignment || "center",
+          justifyContent: parsedPresentation.baseVerticalAlignment || "center",
         }}
       >
-        {url ? (
-          <img
-            src={url}
-            alt={alt || ""}
-            style={{
-              width: imageSize || "100%",
-              maxWidth: "100%",
-              borderRadius: imageRadius || "16px",
-            }}
-          />
-        ) : (
-          <div
-            style={{
-              background: "#ccc",
-              width: imageSize || "100%",
-              height: "100%",
-              minHeight: "150px",
-              borderRadius: imageRadius || "16px",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              textTransform: "uppercase",
-              fontSize: "0.875rem",
-            }}
-          >
-            Imagen pendiente
-          </div>
-        )}
+        {renderSplitImageContent({
+          url,
+          alt,
+          imageSize,
+          imageVerticalAlignment,
+          imageRadius,
+        })}
       </div>
       <RichTextContent
         content={typeof text === "string" ? sanitizeDocumentHtml(text) : text}

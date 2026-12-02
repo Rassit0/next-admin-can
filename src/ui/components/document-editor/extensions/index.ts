@@ -46,6 +46,7 @@ import {
   EditorialColumnExtension,
 } from "./editorial-columns";
 import { EditorialGalleryExtension } from "./editorial-gallery";
+import { EditorialBlockquoteExtension } from "./editorial-blockquote";
 import {
   LivePreviewExtension,
   type FormatPreviewSpec,
@@ -221,9 +222,9 @@ export function createDocumentExtensions({
     extensions.push(DocumentImageExtension);
   }
 
-  // Fase B: Soporte de citas en bloque
+  // Fase B + Fase 5.2.5: Soporte de citas en bloque con autoría editable
   if (features.blockquote) {
-    extensions.push(Blockquote);
+    extensions.push(EditorialBlockquoteExtension);
   }
 
   // Fase B: Soporte de separadores horizontales
@@ -284,6 +285,7 @@ export {
   EditorialColumnsExtension,
   EditorialColumnExtension,
   EditorialGalleryExtension,
+  EditorialBlockquoteExtension,
   Blockquote,
   HorizontalRule,
   Link,

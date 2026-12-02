@@ -4,6 +4,11 @@ import {
   resolveGalleryImagePresentation,
   isDefaultGalleryImagePresentation,
   serializePresentationToPuckFields,
+  normalizeDocumentImageRadius,
+  normalizeDocumentImageFrameRatio,
+  isDefaultDocumentImagePresentation,
+  serializeImagePresentationToVerticalAlignment,
+  parseImagePresentationFromVerticalAlignment,
   isMosaicColumnsValue,
   resolveMosaicVariant,
   serializeMosaicColumns,
@@ -61,7 +66,8 @@ function mapPuckAlignmentToLayout(
 ): "float-left" | "block-center" | "float-right" | "full-width" {
   if (alignment === "flex-start" || alignment === "left") return "float-left";
   if (alignment === "flex-end" || alignment === "right") return "float-right";
-  if (verticalAlignment === "stretch") return "full-width";
+  const parsed = parseImagePresentationFromVerticalAlignment(verticalAlignment);
+  if (parsed.isFullWidth) return "full-width";
   return "block-center";
 }
 
@@ -291,7 +297,11 @@ export function serializeNodesToHtml(nodes: unknown[]): string {
           const content = Array.isArray(node.content)
             ? serializeNodesToHtml(node.content)
             : children;
-          return `<blockquote>${content}</blockquote>`;
+          const author =
+            typeof node.attrs?.author === "string" && node.attrs.author.trim()
+              ? ` data-author="${escapeHtml(node.attrs.author.trim())}"`
+              : "";
+          return `<blockquote${author}>${content}</blockquote>`;
         }
         case "horizontalRule": {
           return "<hr />";
@@ -322,9 +332,24 @@ export function serializeNodesToHtml(nodes: unknown[]): string {
           const widthAttr = size ? ` data-width="${escapeHtml(size)}"` : "";
           const styleAttr = size ? ` style="width: ${escapeHtml(size)}"` : "";
           const assetAttr = assetId ? ` data-asset-id="${escapeHtml(assetId)}"` : "";
+          const radius = normalizeDocumentImageRadius(node.attrs?.radius);
+          const radiusAttr = radius ? ` data-radius="${escapeHtml(radius)}"` : "";
+          const presentation = resolveGalleryImagePresentation({
+            fit: node.attrs?.fit,
+            positionX: node.attrs?.positionX,
+            positionY: node.attrs?.positionY,
+          });
+          const frameRatio = normalizeDocumentImageFrameRatio(node.attrs?.frameRatio);
+          const hasCustomPresentation = !isDefaultDocumentImagePresentation({
+            ...presentation,
+            frameRatio,
+          });
+          const presentationAttrs = hasCustomPresentation
+            ? ` data-fit="${presentation.fit}" data-position-x="${presentation.positionX}" data-position-y="${presentation.positionY}" data-frame-ratio="${frameRatio}"`
+            : "";
 
           return (
-            `<figure class="doc-image doc-image--${layout}" data-node="documentImage" data-layout="${layout}"${assetAttr}${widthAttr}${styleAttr}>` +
+            `<figure class="doc-image doc-image--${layout}" data-node="documentImage" data-layout="${layout}"${assetAttr}${widthAttr}${radiusAttr}${presentationAttrs}${styleAttr}>` +
             `<img src="${escapeHtml(url)}" alt="${alt}"${assetAttr} />` +
             (caption ? `<figcaption>${caption}</figcaption>` : "") +
             `</figure>`
@@ -456,6 +481,12 @@ export function newsToDocumentEditorContent(news?: Partial<INews> | null): {
             typeof props.verticalAlignment === "string" ? props.verticalAlignment : undefined;
           const explicitLayout = typeof props.layout === "string" ? props.layout : undefined;
           const layout = explicitLayout || mapPuckAlignmentToLayout(alignment, verticalAlignment);
+          const parsedPresentation = parseImagePresentationFromVerticalAlignment(verticalAlignment);
+          const radius = normalizeDocumentImageRadius(props.radius);
+          const radiusAttr = radius ? ` data-radius="${escapeHtml(radius)}"` : "";
+          const presentationAttrs = parsedPresentation.hasCustomPresentation
+            ? ` data-fit="${parsedPresentation.fit}" data-position-x="${parsedPresentation.positionX}" data-position-y="${parsedPresentation.positionY}" data-frame-ratio="${parsedPresentation.frameRatio}"`
+            : "";
 
           const size =
             layout === "full-width"
@@ -471,7 +502,7 @@ export function newsToDocumentEditorContent(news?: Partial<INews> | null): {
           // Solo incorporar si cuenta con referencia persistente
           if (url || assetId) {
             htmlChunks.push(
-              `<figure class="doc-image doc-image--${layout}" data-node="documentImage" data-layout="${layout}" data-asset-id="${assetId}"${widthAttr}${style}>` +
+              `<figure class="doc-image doc-image--${layout}" data-node="documentImage" data-layout="${layout}" data-asset-id="${assetId}"${widthAttr}${radiusAttr}${presentationAttrs}${style}>` +
                 `<img src="${url}" alt="${alt}" data-asset-id="${assetId}" />` +
                 (caption ? `<figcaption>${caption}</figcaption>` : "") +
                 `</figure>`,
@@ -482,7 +513,7 @@ export function newsToDocumentEditorContent(news?: Partial<INews> | null): {
 
         case "Quote": {
           const rawQuote = typeof props.quote === "string" ? props.quote : "";
-          const author = typeof props.author === "string" ? escapeHtml(props.author) : "";
+          const author = typeof props.author === "string" ? escapeHtml(props.author.trim()) : "";
 
           // Preservar la separación de párrafos en citas multipárrafo
           const paragraphs = rawQuote
@@ -493,7 +524,7 @@ export function newsToDocumentEditorContent(news?: Partial<INews> | null): {
             .join("");
 
           htmlChunks.push(
-            `<blockquote>${paragraphs || "<p></p>"}${author ? `<cite>${author}</cite>` : ""}</blockquote>`,
+            `<blockquote${author ? ` data-author="${author}"` : ""}>${paragraphs || "<p></p>"}</blockquote>`,
           );
           break;
         }
@@ -510,12 +541,26 @@ export function newsToDocumentEditorContent(news?: Partial<INews> | null): {
           const caption = typeof props.caption === "string" ? escapeHtml(props.caption) : "";
           const text = typeof props.text === "string" ? props.text : "";
           const layout = props.layout === "60-40" ? "60-40" : "50-50";
+          const imgSize =
+            props.imageSize !== undefined && props.imageSize !== null
+              ? typeof props.imageSize === "number"
+                ? `${props.imageSize}px`
+                : String(props.imageSize)
+              : undefined;
+          const imgWidthAttr = imgSize ? ` data-width="${escapeHtml(imgSize)}"` : "";
+          const imgStyleAttr = imgSize ? ` style="width: ${escapeHtml(imgSize)}"` : "";
+          const imgRadius = normalizeDocumentImageRadius(props.imageRadius);
+          const imgRadiusAttr = imgRadius ? ` data-radius="${escapeHtml(imgRadius)}"` : "";
+          const imgPres = parseImagePresentationFromVerticalAlignment(props.imageVerticalAlignment);
+          const imgPresAttrs = imgPres.hasCustomPresentation
+            ? ` data-fit="${imgPres.fit}" data-position-x="${imgPres.positionX}" data-position-y="${imgPres.positionY}" data-frame-ratio="${imgPres.frameRatio}"`
+            : "";
 
           htmlChunks.push(
             `<div class="editorial-grid editorial-grid--2cols editorial-grid--${layout} editorial-grid--gap-medium" data-node="editorialColumns" data-columns="2" data-ratio="${layout}" data-gap="medium">` +
               `<div class="editorial-column" data-node="editorialColumn">${text || "<p></p>"}</div>` +
               `<div class="editorial-column" data-node="editorialColumn">` +
-                `<figure class="doc-image doc-image--block-center" data-node="documentImage" data-asset-id="${assetId}">` +
+                `<figure class="doc-image doc-image--block-center" data-node="documentImage" data-asset-id="${assetId}"${imgWidthAttr}${imgRadiusAttr}${imgPresAttrs}${imgStyleAttr}>` +
                   `<img src="${url}" alt="${alt}" data-asset-id="${assetId}" />` +
                   (caption ? `<figcaption>${caption}</figcaption>` : "") +
                 `</figure>` +
@@ -532,11 +577,25 @@ export function newsToDocumentEditorContent(news?: Partial<INews> | null): {
           const caption = typeof props.caption === "string" ? escapeHtml(props.caption) : "";
           const text = typeof props.text === "string" ? props.text : "";
           const layout = props.layout === "60-40" ? "60-40" : "50-50";
+          const imgSize =
+            props.imageSize !== undefined && props.imageSize !== null
+              ? typeof props.imageSize === "number"
+                ? `${props.imageSize}px`
+                : String(props.imageSize)
+              : undefined;
+          const imgWidthAttr = imgSize ? ` data-width="${escapeHtml(imgSize)}"` : "";
+          const imgStyleAttr = imgSize ? ` style="width: ${escapeHtml(imgSize)}"` : "";
+          const imgRadius = normalizeDocumentImageRadius(props.imageRadius);
+          const imgRadiusAttr = imgRadius ? ` data-radius="${escapeHtml(imgRadius)}"` : "";
+          const imgPres = parseImagePresentationFromVerticalAlignment(props.imageVerticalAlignment);
+          const imgPresAttrs = imgPres.hasCustomPresentation
+            ? ` data-fit="${imgPres.fit}" data-position-x="${imgPres.positionX}" data-position-y="${imgPres.positionY}" data-frame-ratio="${imgPres.frameRatio}"`
+            : "";
 
           htmlChunks.push(
             `<div class="editorial-grid editorial-grid--2cols editorial-grid--${layout} editorial-grid--gap-medium" data-node="editorialColumns" data-columns="2" data-ratio="${layout}" data-gap="medium">` +
               `<div class="editorial-column" data-node="editorialColumn">` +
-                `<figure class="doc-image doc-image--block-center" data-node="documentImage" data-asset-id="${assetId}">` +
+                `<figure class="doc-image doc-image--block-center" data-node="documentImage" data-asset-id="${assetId}"${imgWidthAttr}${imgRadiusAttr}${imgPresAttrs}${imgStyleAttr}>` +
                   `<img src="${url}" alt="${alt}" data-asset-id="${assetId}" />` +
                   (caption ? `<figcaption>${caption}</figcaption>` : "") +
                 `</figure>` +
@@ -728,6 +787,14 @@ export function documentEditorToNewsPayload(params: {
         const layout = typeof node.attrs?.layout === "string" ? node.attrs.layout : "block-center";
         const isFullWidth = layout === "full-width";
         const alignment = mapLayoutToPuckAlignment(layout);
+        const radius = normalizeDocumentImageRadius(node.attrs?.radius);
+        const verticalAlignment = serializeImagePresentationToVerticalAlignment({
+          isFullWidth,
+          fit: node.attrs?.fit,
+          positionX: node.attrs?.positionX,
+          positionY: node.attrs?.positionY,
+          frameRatio: node.attrs?.frameRatio,
+        });
 
         const width = node.attrs?.width;
         const size = isFullWidth
@@ -749,7 +816,8 @@ export function documentEditorToNewsPayload(params: {
             alt,
             caption,
             alignment,
-            ...(isFullWidth ? { verticalAlignment: "stretch" } : {}),
+            ...(verticalAlignment ? { verticalAlignment } : {}),
+            ...(radius ? { radius } : {}),
             layout,
             ...(size ? { size } : {}),
           },
@@ -775,15 +843,24 @@ export function documentEditorToNewsPayload(params: {
         } else {
           quoteText = extractPlainTextFromNode(node).trim();
         }
+        const author =
+          typeof node.attrs?.author === "string" && node.attrs.author.trim()
+            ? node.attrs.author.trim()
+            : undefined;
 
         blocks.push({
           type: "Quote",
           props: {
             id: generateBlockId("quote"),
             quote: quoteText,
+            ...(author ? { author } : {}),
           },
         });
-        derivedPlainText += `"${quoteText}"\n\n`;
+        derivedPlainText += `"${quoteText}"\n`;
+        if (author) {
+          derivedPlainText += `- ${author}\n`;
+        }
+        derivedPlainText += "\n";
         break;
       }
 
@@ -862,6 +939,20 @@ export function documentEditorToNewsPayload(params: {
                 : "";
 
             if (assetId && url) {
+              const imgWidth = imgNode.attrs?.width;
+              const imageSize = imgWidth
+                ? typeof imgWidth === "number"
+                  ? `${imgWidth}px`
+                  : String(imgWidth)
+                : undefined;
+              const imageRadius = normalizeDocumentImageRadius(imgNode.attrs?.radius);
+              const imageVerticalAlignment = serializeImagePresentationToVerticalAlignment({
+                fit: imgNode.attrs?.fit,
+                positionX: imgNode.attrs?.positionX,
+                positionY: imgNode.attrs?.positionY,
+                frameRatio: imgNode.attrs?.frameRatio,
+              });
+
               blocks.push({
                 type: "ImageText",
                 props: {
@@ -877,6 +968,9 @@ export function documentEditorToNewsPayload(params: {
                       ? imgNode.attrs.caption
                       : undefined,
                   layout,
+                  ...(imageSize ? { imageSize } : {}),
+                  ...(imageRadius ? { imageRadius } : {}),
+                  ...(imageVerticalAlignment ? { imageVerticalAlignment } : {}),
                   text: serializeNodesToHtml(col1Nodes),
                 },
               });
@@ -898,6 +992,20 @@ export function documentEditorToNewsPayload(params: {
                 : "";
 
             if (assetId && url) {
+              const imgWidth = imgNode.attrs?.width;
+              const imageSize = imgWidth
+                ? typeof imgWidth === "number"
+                  ? `${imgWidth}px`
+                  : String(imgWidth)
+                : undefined;
+              const imageRadius = normalizeDocumentImageRadius(imgNode.attrs?.radius);
+              const imageVerticalAlignment = serializeImagePresentationToVerticalAlignment({
+                fit: imgNode.attrs?.fit,
+                positionX: imgNode.attrs?.positionX,
+                positionY: imgNode.attrs?.positionY,
+                frameRatio: imgNode.attrs?.frameRatio,
+              });
+
               blocks.push({
                 type: "TextImage",
                 props: {
@@ -913,6 +1021,9 @@ export function documentEditorToNewsPayload(params: {
                       ? imgNode.attrs.caption
                       : undefined,
                   layout,
+                  ...(imageSize ? { imageSize } : {}),
+                  ...(imageRadius ? { imageRadius } : {}),
+                  ...(imageVerticalAlignment ? { imageVerticalAlignment } : {}),
                   text: serializeNodesToHtml(col0Nodes),
                 },
               });

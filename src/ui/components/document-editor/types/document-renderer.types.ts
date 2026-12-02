@@ -8,6 +8,7 @@
 import type {
   DocumentJSON,
   DocumentImageLayout,
+  DocumentImageFrameRatio,
   EditorialColumnsRatio,
   EditorialColumnsGap,
   EditorialGalleryLayout,
@@ -123,6 +124,10 @@ export interface NormalizedImageAttrs {
   width?: string | number | null;
   height?: string | number | null;
   radius?: string | null;
+  fit?: EditorialGalleryImageFit;
+  positionX?: number;
+  positionY?: number;
+  frameRatio?: DocumentImageFrameRatio;
   alignment?: "flex-start" | "center" | "flex-end" | null;
   verticalAlignment?: "flex-start" | "center" | "flex-end" | "stretch" | null;
 }

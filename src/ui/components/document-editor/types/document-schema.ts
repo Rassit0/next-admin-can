@@ -28,6 +28,25 @@ export const DOCUMENT_IMAGE_LAYOUTS: readonly DocumentImageLayout[] = [
   "full-width",
 ] as const;
 
+export type DocumentImageRadius = "0px" | "8px" | "16px" | "24px";
+
+export const DOCUMENT_IMAGE_RADII: readonly DocumentImageRadius[] = [
+  "0px",
+  "8px",
+  "16px",
+  "24px",
+] as const;
+
+export type DocumentImageFrameRatio = "auto" | "16/9" | "4/3" | "1/1" | "3/4";
+
+export const DOCUMENT_IMAGE_FRAME_RATIOS: readonly DocumentImageFrameRatio[] = [
+  "auto",
+  "16/9",
+  "4/3",
+  "1/1",
+  "3/4",
+] as const;
+
 // ============================================================================
 // 1. MARCAS DISCRIMINADAS
 // ============================================================================
@@ -169,6 +188,11 @@ export interface DocumentImageAttrs {
   width?: string | number | null;
   height?: string | number | null;
   layout?: DocumentImageLayout;
+  radius?: DocumentImageRadius | string | null;
+  fit?: EditorialGalleryImageFit;
+  positionX?: number;
+  positionY?: number;
+  frameRatio?: DocumentImageFrameRatio;
   uploadId?: string | null;
 }
 
@@ -185,6 +209,9 @@ export interface DocumentImageNode {
  */
 export interface BlockquoteNode {
   type: "blockquote";
+  attrs?: {
+    author?: string | null;
+  };
   content?: Array<
     | ParagraphNode
     | BulletListNode

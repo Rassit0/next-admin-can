@@ -1,5 +1,7 @@
 import type React from "react";
 import type {
+  DocumentImageFrameRatio,
+  DocumentImageRadius,
   EditorialGalleryImageFit,
   EditorialGalleryFocalPreset,
   EditorialGalleryImagePresentation,
@@ -312,4 +314,195 @@ export function evaluatePresentationAfterReplace(params: {
   }
 
   return { presentation: prev, wasReset: false };
+}
+
+// ============================================================================
+// EXTENSIÓN REUTILIZABLE PARA IMÁGENES INDIVIDUALES Y BLOQUES TextImage/ImageText (FASE 5.2)
+// ============================================================================
+
+export const DOCUMENT_IMAGE_RADIUS_PRESETS: ReadonlyArray<{
+  value: DocumentImageRadius;
+  label: string;
+}> = [
+  { value: "0px", label: "Recto" },
+  { value: "8px", label: "Suave" },
+  { value: "16px", label: "Editorial" },
+  { value: "24px", label: "Amplio" },
+] as const;
+
+export const DOCUMENT_IMAGE_FRAME_RATIO_OPTIONS: ReadonlyArray<{
+  value: DocumentImageFrameRatio;
+  label: string;
+}> = [
+  { value: "auto", label: "Original" },
+  { value: "16/9", label: "16:9" },
+  { value: "4/3", label: "4:3" },
+  { value: "1/1", label: "1:1" },
+  { value: "3/4", label: "3:4" },
+] as const;
+
+const VALID_RADIUS_SET = new Set<string>(["0px", "8px", "16px", "24px"]);
+const VALID_FRAME_RATIO_SET = new Set<string>(["auto", "16/9", "4/3", "1/1", "3/4"]);
+
+export function normalizeDocumentImageRadius(raw: unknown): DocumentImageRadius | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed === "0") return "0px";
+  return VALID_RADIUS_SET.has(trimmed) ? (trimmed as DocumentImageRadius) : null;
+}
+
+export function normalizeDocumentImageFrameRatio(raw: unknown): DocumentImageFrameRatio {
+  if (typeof raw !== "string") return "auto";
+  const trimmed = raw.trim();
+  return VALID_FRAME_RATIO_SET.has(trimmed) ? (trimmed as DocumentImageFrameRatio) : "auto";
+}
+
+export function getDocumentImageFrameAspectClass(frameRatio?: DocumentImageFrameRatio | null): string {
+  switch (frameRatio) {
+    case "16/9":
+      return "aspect-video";
+    case "4/3":
+      return "aspect-[4/3]";
+    case "1/1":
+      return "aspect-square";
+    case "3/4":
+      return "aspect-[3/4]";
+    case "auto":
+    default:
+      return "";
+  }
+}
+
+export interface DocumentImagePresentationState extends EditorialGalleryImagePresentation {
+  frameRatio: DocumentImageFrameRatio;
+}
+
+export function isDefaultDocumentImagePresentation(
+  state?: Partial<DocumentImagePresentationState> | null,
+): boolean {
+  const frameRatio = normalizeDocumentImageFrameRatio(state?.frameRatio);
+  return frameRatio === "auto" && isDefaultGalleryImagePresentation(state);
+}
+
+/**
+ * Serializa de forma determinista y retrocompatible el estado de presentación (full-width + encuadre)
+ * hacia el campo `verticalAlignment` / `imageVerticalAlignment` aceptado por el validador backend actual
+ * (`nest-gestion360/src/news/utils/structured-content.validator.ts`).
+ *
+ * - Imagen normal sin encuadre: `undefined`
+ * - Imagen `full-width` sin encuadre: `"stretch"` (idéntico a Fase 5.1)
+ * - Imagen con encuadre personalizado: `"frame:<fit>:<x>:<y>:<ratio>"` (o `"stretch|frame:..."` si `full-width`)
+ */
+export function serializeImagePresentationToVerticalAlignment(params: {
+  isFullWidth?: boolean;
+  fit?: unknown;
+  positionX?: unknown;
+  positionY?: unknown;
+  frameRatio?: unknown;
+}): string | undefined {
+  const fit = parseGalleryImageFit(params.fit);
+  const positionX = clampFocalPercent(params.positionX, 50);
+  const positionY = clampFocalPercent(params.positionY, 50);
+  const frameRatio = normalizeDocumentImageFrameRatio(params.frameRatio);
+  const hasCustom = !isDefaultDocumentImagePresentation({
+    fit,
+    positionX,
+    positionY,
+    frameRatio,
+  });
+
+  const frameToken = hasCustom
+    ? `frame:${fit}:${positionX}:${positionY}:${frameRatio}`
+    : null;
+
+  if (params.isFullWidth && frameToken) {
+    return `stretch|${frameToken}`;
+  }
+  if (params.isFullWidth) {
+    return "stretch";
+  }
+  return frameToken ?? undefined;
+}
+
+/**
+ * Restaura de forma segura la bandera `full-width` y la presentación de encuadre desde
+ * `verticalAlignment` / `imageVerticalAlignment`, preservando compatibilidad total con
+ * bloques históricos Puck v1 (`"flex-start"`, `"center"`, `"flex-end"`, `"stretch"`).
+ */
+export function parseImagePresentationFromVerticalAlignment(raw: unknown): {
+  isFullWidth: boolean;
+  baseVerticalAlignment: "flex-start" | "center" | "flex-end" | "stretch" | null;
+  fit: EditorialGalleryImageFit;
+  positionX: number;
+  positionY: number;
+  frameRatio: DocumentImageFrameRatio;
+  hasCustomPresentation: boolean;
+} {
+  const fallback = {
+    isFullWidth: false,
+    baseVerticalAlignment: null as
+      | "flex-start"
+      | "center"
+      | "flex-end"
+      | "stretch"
+      | null,
+    fit: "cover" as EditorialGalleryImageFit,
+    positionX: 50,
+    positionY: 50,
+    frameRatio: "auto" as DocumentImageFrameRatio,
+    hasCustomPresentation: false,
+  };
+
+  if (typeof raw !== "string" || !raw.trim()) {
+    return fallback;
+  }
+
+  const trimmed = raw.trim();
+  const segments = trimmed.split("|");
+  let isFullWidth = false;
+  let baseVerticalAlignment:
+    | "flex-start"
+    | "center"
+    | "flex-end"
+    | "stretch"
+    | null = null;
+  let fit: EditorialGalleryImageFit = "cover";
+  let positionX = 50;
+  let positionY = 50;
+  let frameRatio: DocumentImageFrameRatio = "auto";
+  let hasCustomPresentation = false;
+
+  for (const seg of segments) {
+    if (seg === "stretch") {
+      isFullWidth = true;
+      baseVerticalAlignment = "stretch";
+    } else if (seg === "flex-start" || seg === "center" || seg === "flex-end") {
+      baseVerticalAlignment = seg;
+    } else if (seg.startsWith("frame:")) {
+      const parts = seg.split(":");
+      // frame:<fit>:<x>:<y>:<ratio>
+      if (parts.length >= 5) {
+        fit = parseGalleryImageFit(parts[1]);
+        positionX = clampFocalPercent(parts[2], 50);
+        positionY = clampFocalPercent(parts[3], 50);
+        frameRatio = normalizeDocumentImageFrameRatio(parts.slice(4).join(":"));
+        hasCustomPresentation = !isDefaultDocumentImagePresentation({
+          fit,
+          positionX,
+          positionY,
+          frameRatio,
+        });
+      }
+    }
+  }
+
+  return {
+    isFullWidth,
+    baseVerticalAlignment,
+    fit,
+    positionX,
+    positionY,
+    frameRatio,
+    hasCustomPresentation,
+  };
 }

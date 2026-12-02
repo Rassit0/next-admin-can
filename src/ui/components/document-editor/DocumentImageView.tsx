@@ -19,9 +19,36 @@ import {
   Type,
   Check,
   Move,
+  RefreshCw,
+  Crop,
 } from "lucide-react";
-import type { DocumentImageLayout, DocumentImageAttrs } from "./types/document-schema";
-import type { DocumentImageUploadRecord } from "./types/editor-api";
+import {
+  validateImageFile,
+  type DocumentImageLayout,
+  type DocumentImageAttrs,
+  type DocumentImageFrameRatio,
+  type DocumentImageRadius,
+  type EditorialGalleryImageFit,
+} from "./types/document-schema";
+import type {
+  DocumentImageUploadRecord,
+  DocumentImageUploadResult,
+} from "./types/editor-api";
+import {
+  DEFAULT_GALLERY_IMAGE_PRESENTATION,
+  GALLERY_FOCAL_PRESETS,
+  DOCUMENT_IMAGE_RADIUS_PRESETS,
+  DOCUMENT_IMAGE_FRAME_RATIO_OPTIONS,
+  clampFocalPercent,
+  getActiveFocalPreset,
+  getFocalPresetCoords,
+  getGalleryImageVisualStyles,
+  normalizeDocumentImageFrameRatio,
+  normalizeDocumentImageRadius,
+  getDocumentImageFrameAspectClass,
+  isDefaultDocumentImagePresentation,
+  evaluatePresentationAfterReplace,
+} from "./utils/gallery-image-presentation";
 import {
   findImageDropTarget,
   calculateAutoScrollSpeed,
@@ -112,7 +139,27 @@ export function DocumentImageView({
     caption,
     width,
     layout = "block-center",
+    radius = null,
+    fit = "cover",
+    positionX = 50,
+    positionY = 50,
+    frameRatio = "auto",
   } = attrs;
+
+  const normalizedRadius = normalizeDocumentImageRadius(radius);
+  const normalizedFrameRatio = normalizeDocumentImageFrameRatio(frameRatio);
+  const frameAspectClass = getDocumentImageFrameAspectClass(normalizedFrameRatio);
+  const isFramed = normalizedFrameRatio !== "auto";
+  const visualStyles = getGalleryImageVisualStyles({ fit, positionX, positionY });
+  const hasCustomFraming = !isDefaultDocumentImagePresentation({
+    fit: visualStyles.presentation.fit,
+    positionX: visualStyles.presentation.positionX,
+    positionY: visualStyles.presentation.positionY,
+    frameRatio: normalizedFrameRatio,
+  });
+  const effectiveRadius =
+    normalizedRadius ||
+    (layout === "float-left" || layout === "float-right" ? "12px" : "16px");
 
   // Acceso al storage reactivo del editor
   const storage = (editor?.storage as Record<string, unknown>)?.documentImage as
@@ -120,6 +167,13 @@ export function DocumentImageView({
         getUploadRecord?: (id: string) => DocumentImageUploadRecord | undefined;
         retryUpload?: (id: string) => Promise<unknown>;
         cancelUpload?: (id: string) => boolean;
+        uploadAssetFile?: (
+          file: File,
+          options?: {
+            signal?: AbortSignal;
+            onProgress?: (progress: number) => void;
+          },
+        ) => Promise<DocumentImageUploadResult>;
         subscribe?: (id: string, cb: (r: DocumentImageUploadRecord) => void) => () => void;
       }
     | undefined;
@@ -163,11 +217,362 @@ export function DocumentImageView({
   } | null>(null);
   const latestResizePctRef = useRef<number | null>(null);
 
-  // Estados de popovers de metadatos (alt y caption)
+  // Estados de popovers de metadatos (alt, caption y encuadre/borde)
   const [showAltPopover, setShowAltPopover] = useState(false);
   const [altInput, setAltInput] = useState(alt || "");
   const [isEditingCaption, setIsEditingCaption] = useState(false);
   const [captionInput, setCaptionInput] = useState(caption || "");
+  const [showFramingPopover, setShowFramingPopover] = useState(false);
+  const [isAdjustingFocal, setIsAdjustingFocal] = useState(false);
+  const [isDraggingFocal, setIsDraggingFocal] = useState(false);
+  const imageElementRef = useRef<HTMLImageElement | null>(null);
+  const frameBoxRef = useRef<HTMLDivElement | null>(null);
+
+  // Estado no destructivo para reemplazo de imagen (mantiene src/assetId previo hasta éxito)
+  const [replaceState, setReplaceState] = useState<{
+    status: "idle" | "uploading" | "error";
+    progress: number;
+    error: string | null;
+    previewUrl: string | null;
+    file: File | null;
+  }>({
+    status: "idle",
+    progress: 0,
+    error: null,
+    previewUrl: null,
+    file: null,
+  });
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceAbortRef = useRef<AbortController | null>(null);
+  const replacePreviewUrlRef = useRef<string | null>(null);
+
+  const revokeReplacePreviewUrl = useCallback(() => {
+    if (
+      replacePreviewUrlRef.current &&
+      typeof window !== "undefined" &&
+      window.URL?.revokeObjectURL
+    ) {
+      try {
+        window.URL.revokeObjectURL(replacePreviewUrlRef.current);
+      } catch {
+        // ignore
+      }
+      replacePreviewUrlRef.current = null;
+    }
+  }, []);
+
+  // Limpiar cualquier reemplazo en curso u ObjectURL temporal al desmontar
+  useEffect(() => {
+    return () => {
+      if (replaceAbortRef.current) {
+        try {
+          replaceAbortRef.current.abort();
+        } catch {
+          // ignore
+        }
+        replaceAbortRef.current = null;
+      }
+      revokeReplacePreviewUrl();
+    };
+  }, [revokeReplacePreviewUrl]);
+
+  // Ajuste focal efectivo (derivado sin setState en efecto)
+  const isFocalAdjustActive =
+    Boolean(selected) &&
+    isFramed &&
+    visualStyles.presentation.fit === "cover" &&
+    isAdjustingFocal;
+
+  const measureImageNaturalDimensions = (
+    previewUrl: string,
+  ): Promise<{ width: number; height: number } | null> => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.Image !== "function" ||
+      !previewUrl
+    ) {
+      return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+      const probe = new window.Image();
+      const timer = window.setTimeout(() => resolve(null), 150);
+      probe.onload = () => {
+        window.clearTimeout(timer);
+        if (probe.naturalWidth > 0 && probe.naturalHeight > 0) {
+          resolve({ width: probe.naturalWidth, height: probe.naturalHeight });
+        } else {
+          resolve(null);
+        }
+      };
+      probe.onerror = () => {
+        window.clearTimeout(timer);
+        resolve(null);
+      };
+      probe.src = previewUrl;
+    });
+  };
+
+  const executeReplaceImage = useCallback(
+    async (file: File) => {
+      if (!storage?.uploadAssetFile) {
+        setReplaceState({
+          status: "error",
+          progress: 0,
+          error: "El editor no dispone de adaptador de subida para reemplazar esta imagen.",
+          previewUrl: null,
+          file,
+        });
+        return;
+      }
+
+      const validation = validateImageFile(file);
+      if (!validation.valid) {
+        setReplaceState({
+          status: "error",
+          progress: 0,
+          error: validation.message || "Archivo de imagen no válido.",
+          previewUrl: null,
+          file,
+        });
+        return;
+      }
+
+      // Cancelar intento anterior si existía
+      if (replaceAbortRef.current) {
+        try {
+          replaceAbortRef.current.abort();
+        } catch {
+          // ignore
+        }
+      }
+      revokeReplacePreviewUrl();
+
+      const abortController = new AbortController();
+      replaceAbortRef.current = abortController;
+
+      let nextPreviewUrl: string | null = null;
+      if (typeof window !== "undefined" && window.URL?.createObjectURL) {
+        try {
+          nextPreviewUrl = window.URL.createObjectURL(file);
+          replacePreviewUrlRef.current = nextPreviewUrl;
+        } catch {
+          nextPreviewUrl = null;
+        }
+      }
+
+      const prevNaturalWidth = imageElementRef.current?.naturalWidth || null;
+      const prevNaturalHeight = imageElementRef.current?.naturalHeight || null;
+
+      setReplaceState({
+        status: "uploading",
+        progress: 10,
+        error: null,
+        previewUrl: nextPreviewUrl,
+        file,
+      });
+
+      try {
+        const [result, nextDims] = await Promise.all([
+          storage.uploadAssetFile(file, {
+            signal: abortController.signal,
+            onProgress: (pct) => {
+              setReplaceState((prev) =>
+                prev.status === "uploading" ? { ...prev, progress: pct } : prev,
+              );
+            },
+          }),
+          nextPreviewUrl ? measureImageNaturalDimensions(nextPreviewUrl) : Promise.resolve(null),
+        ]);
+
+        if (abortController.signal.aborted) {
+          return;
+        }
+
+        const evaluated = evaluatePresentationAfterReplace({
+          previousPresentation: { fit, positionX, positionY },
+          previousWidth: prevNaturalWidth,
+          previousHeight: prevNaturalHeight,
+          nextWidth: result.width ?? nextDims?.width ?? null,
+          nextHeight: result.height ?? nextDims?.height ?? null,
+        });
+
+        updateAttributes({
+          src: result.src,
+          assetId: result.assetId ?? null,
+          displaySrc: null,
+          uploadId: null,
+          fit: evaluated.presentation.fit,
+          positionX: evaluated.presentation.positionX,
+          positionY: evaluated.presentation.positionY,
+        });
+
+        setReplaceState({
+          status: "idle",
+          progress: 0,
+          error: null,
+          previewUrl: null,
+          file: null,
+        });
+      } catch (err) {
+        if (abortController.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
+          setReplaceState({
+            status: "idle",
+            progress: 0,
+            error: null,
+            previewUrl: null,
+            file: null,
+          });
+          return;
+        }
+
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : "No se pudo reemplazar la imagen.";
+        setReplaceState({
+          status: "error",
+          progress: 0,
+          error: message,
+          previewUrl: null,
+          file,
+        });
+      } finally {
+        if (replaceAbortRef.current === abortController) {
+          replaceAbortRef.current = null;
+        }
+        revokeReplacePreviewUrl();
+      }
+    },
+    [storage, revokeReplacePreviewUrl, fit, positionX, positionY, updateAttributes],
+  );
+
+  const handleReplaceFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    void executeReplaceImage(file);
+  };
+
+  const handleCancelReplace = () => {
+    if (replaceAbortRef.current) {
+      try {
+        replaceAbortRef.current.abort();
+      } catch {
+        // ignore
+      }
+      replaceAbortRef.current = null;
+    }
+    revokeReplacePreviewUrl();
+    setReplaceState({
+      status: "idle",
+      progress: 0,
+      error: null,
+      previewUrl: null,
+      file: null,
+    });
+  };
+
+  const handleRetryReplace = () => {
+    if (replaceState.file) {
+      void executeReplaceImage(replaceState.file);
+    }
+  };
+
+  const handleDismissReplaceError = () => {
+    setReplaceState({
+      status: "idle",
+      progress: 0,
+      error: null,
+      previewUrl: null,
+      file: null,
+    });
+  };
+
+  const handleRadiusChange = (nextRadius: DocumentImageRadius) => {
+    updateAttributes({ radius: nextRadius });
+  };
+
+  const handleFrameRatioChange = (nextRatio: DocumentImageFrameRatio) => {
+    if (nextRatio === "auto") {
+      setIsAdjustingFocal(false);
+    }
+    updateAttributes({ frameRatio: nextRatio });
+  };
+
+  const handleFitChange = (nextFit: EditorialGalleryImageFit) => {
+    if (nextFit === "contain") {
+      setIsAdjustingFocal(false);
+    }
+    updateAttributes({ fit: nextFit });
+  };
+
+  const handleFocalChange = (nextX: number, nextY: number) => {
+    updateAttributes({
+      positionX: clampFocalPercent(nextX, 50),
+      positionY: clampFocalPercent(nextY, 50),
+    });
+  };
+
+  const handleResetFraming = () => {
+    setIsAdjustingFocal(false);
+    updateAttributes({
+      fit: DEFAULT_GALLERY_IMAGE_PRESENTATION.fit,
+      positionX: DEFAULT_GALLERY_IMAGE_PRESENTATION.positionX,
+      positionY: DEFAULT_GALLERY_IMAGE_PRESENTATION.positionY,
+      frameRatio: "auto",
+    });
+  };
+
+  // Ajuste focal directo con puntero sobre la imagen cuando el modo de encuadre focal está activo
+  const handleFocalPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isFocalAdjustActive) {
+      return;
+    }
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (
+      target.closest("button") ||
+      target.closest('[data-testid="image-move-handle"]') ||
+      target.closest('[data-testid="image-resize-handle"]')
+    ) {
+      return;
+    }
+
+    e.preventDefault();
+    e.stopPropagation();
+
+    const box = frameBoxRef.current;
+    const rect = box?.getBoundingClientRect();
+    const boxW = rect?.width || 300;
+    const boxH = rect?.height || 200;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const initPosX = visualStyles.presentation.positionX;
+    const initPosY = visualStyles.presentation.positionY;
+
+    setIsDraggingFocal(true);
+
+    const onMove = (moveEv: PointerEvent) => {
+      moveEv.preventDefault();
+      const dxPct = ((moveEv.clientX - startX) / Math.max(boxW, 1)) * 100;
+      const dyPct = ((moveEv.clientY - startY) / Math.max(boxH, 1)) * 100;
+      // Arrastrar hacia la derecha revela más del lado izquierdo (misma ergonomía que EditorialGalleryView)
+      const nextX = clampFocalPercent(initPosX - dxPct, initPosX);
+      const nextY = clampFocalPercent(initPosY - dyPct, initPosY);
+      updateAttributes({ positionX: nextX, positionY: nextY });
+    };
+
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      setIsDraggingFocal(false);
+    };
+
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
 
   // Sincronizar inputs si los atributos externos cambian
   const prevAltRef = useRef(alt);
@@ -280,7 +685,16 @@ export function DocumentImageView({
   const handleMovePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     // Solo botón principal (izquierdo o toque primario)
     if (e.button !== 0) return;
-    if (isResizing || isEditingCaption || showAltPopover) return;
+    if (
+      isResizing ||
+      isEditingCaption ||
+      showAltPopover ||
+      showFramingPopover ||
+      isAdjustingFocal ||
+      replaceState.status === "uploading"
+    ) {
+      return;
+    }
 
     e.preventDefault();
     e.stopPropagation();
@@ -587,7 +1001,7 @@ export function DocumentImageView({
   };
 
   const buttonBase =
-    "p-1.5 rounded-md text-foreground hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-1 focus-visible:ring-ring text-xs";
+    "p-1.5 rounded-md text-[var(--foreground)] hover:bg-[var(--surface-secondary)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-1 focus-visible:ring-primary text-xs cursor-pointer";
   const buttonActive = "bg-primary/15 text-primary font-semibold hover:bg-primary/20";
 
   const resolvedWidth = previewWidth ? `${previewWidth}px` : width ? (typeof width === "number" ? `${width}px` : width) : undefined;
@@ -602,7 +1016,10 @@ export function DocumentImageView({
         layout,
       )}`}
       style={{
-        width: layout === "full-width" ? "100%" : resolvedWidth,
+        width:
+          layout === "full-width"
+            ? "100%"
+            : resolvedWidth || (isFramed ? "100%" : undefined),
         maxWidth: "100%",
       }}
     >
@@ -610,7 +1027,11 @@ export function DocumentImageView({
         ref={imageContainerRef}
         data-testid="image-move-zone"
         onPointerDown={handleContainerPointerDown}
-        className={`relative inline-block rounded-lg overflow-visible transition-shadow ${
+        className={`relative ${
+          isFramed || layout === "full-width" || Boolean(resolvedWidth)
+            ? "block w-full"
+            : "inline-block"
+        } rounded-lg overflow-visible transition-shadow ${
           isDragging ? "opacity-35 ring-2 ring-dashed ring-primary cursor-move" : ""
         } ${
           isResizing
@@ -627,10 +1048,21 @@ export function DocumentImageView({
             role="toolbar"
             aria-label="Herramientas de imagen"
             onMouseDown={(e) => {
-              e.preventDefault();
+              const target = e.target as HTMLElement;
+              const isNativeControl =
+                target.tagName === "INPUT" ||
+                target.tagName === "TEXTAREA" ||
+                target.tagName === "SELECT" ||
+                target.tagName === "LABEL";
+              if (!isNativeControl) {
+                e.preventDefault();
+              }
               e.stopPropagation();
             }}
-            className="absolute -top-11 left-1/2 -translate-x-1/2 z-30 flex items-center gap-0.5 p-1 rounded-lg border border-border bg-popover/95 text-popover-foreground shadow-xl backdrop-blur supports-[backdrop-filter]:bg-popover/85 select-none"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+            }}
+            className="absolute -top-11 left-1/2 -translate-x-1/2 z-30 flex items-center gap-0.5 p-1 rounded-lg border border-[var(--border)] bg-[var(--overlay)] text-[var(--overlay-foreground)] shadow-xl ring-1 ring-black/5 [.dark_&]:ring-white/10 select-none"
           >
             {/* Alineaciones */}
             <button
@@ -684,8 +1116,10 @@ export function DocumentImageView({
                   type="button"
                   data-testid={`image-btn-size-${pct}`}
                   onClick={() => handleApplyWidthPreset(pct)}
-                  className={`px-1.5 py-0.5 text-[10px] rounded hover:bg-muted font-medium transition-colors ${
-                    width === pct ? "bg-primary text-primary-foreground font-semibold" : "text-muted-foreground"
+                  className={`px-1.5 py-0.5 text-[10px] rounded font-medium transition-colors ${
+                    width === pct
+                      ? "bg-primary text-white font-semibold shadow-xs"
+                      : "text-[var(--muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--foreground)]"
                   }`}
                   title={`Tamaño ${pct}`}
                 >
@@ -713,7 +1147,10 @@ export function DocumentImageView({
               <button
                 type="button"
                 data-testid="image-btn-alt"
-                onClick={() => setShowAltPopover(!showAltPopover)}
+                onClick={() => {
+                  setShowAltPopover(!showAltPopover);
+                  setShowFramingPopover(false);
+                }}
                 className={`${buttonBase} ${alt ? buttonActive : ""}`}
                 title="Texto alternativo accesible"
                 aria-label="Editar texto alternativo"
@@ -723,12 +1160,12 @@ export function DocumentImageView({
 
               {showAltPopover && (
                 <div
-                  className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 p-2.5 bg-popover text-popover-foreground rounded-lg shadow-xl border border-border z-40 w-64"
+                  className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 p-2.5 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-40 w-64"
                   role="dialog"
                   aria-label="Texto alternativo"
                 >
                   <form onSubmit={handleSaveAlt} className="space-y-1.5">
-                    <div className="text-[11px] font-semibold text-foreground">
+                    <div className="text-[11px] font-semibold text-[var(--foreground)]">
                       Texto alternativo (Alt)
                     </div>
                     <input
@@ -737,21 +1174,21 @@ export function DocumentImageView({
                       value={altInput}
                       onChange={(e) => setAltInput(e.target.value)}
                       placeholder="Descripción accesible de la imagen"
-                      className="w-full px-2 py-1 text-xs rounded border border-input bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+                      className="w-full px-2 py-1 text-xs rounded border border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--foreground)] focus:outline-none focus:ring-1 focus:ring-primary"
                       autoFocus
                     />
                     <div className="flex justify-end gap-1 pt-1">
                       <button
                         type="button"
                         onClick={() => setShowAltPopover(false)}
-                        className="px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted rounded"
+                        className="px-2 py-0.5 text-[11px] text-[var(--muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--foreground)] rounded"
                       >
                         Cancelar
                       </button>
                       <button
                         type="submit"
                         data-testid="image-alt-save-btn"
-                        className="px-2 py-0.5 text-[11px] bg-primary text-primary-foreground font-medium rounded hover:bg-primary/90"
+                        className="px-2 py-0.5 text-[11px] bg-primary text-white font-medium rounded hover:bg-primary/90"
                       >
                         Guardar
                       </button>
@@ -772,6 +1209,275 @@ export function DocumentImageView({
             >
               <Type className="w-3.5 h-3.5" />
             </button>
+
+            {/* Encuadre, ajuste y esquinas (Fase 5.2.2 + 5.2.3) */}
+            <div className="relative">
+              <button
+                type="button"
+                data-testid="image-btn-framing"
+                onClick={() => {
+                  setShowFramingPopover(!showFramingPopover);
+                  setShowAltPopover(false);
+                }}
+                className={`${buttonBase} ${
+                  showFramingPopover || hasCustomFraming || Boolean(normalizedRadius)
+                    ? buttonActive
+                    : ""
+                }`}
+                title="Encuadre, proporción y esquinas"
+                aria-label="Encuadre y bordes"
+              >
+                <Crop className="w-3.5 h-3.5" />
+              </button>
+
+              {showFramingPopover && (
+                <div
+                  data-testid="image-framing-popover"
+                  role="dialog"
+                  aria-label="Encuadre y bordes de imagen"
+                  className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 p-3 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-40 w-72 space-y-3 text-left"
+                >
+                  {/* 1. Esquinas / Radio de borde */}
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-[var(--foreground)]">
+                      Esquinas
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {DOCUMENT_IMAGE_RADIUS_PRESETS.map((preset) => {
+                        const isActive = effectiveRadius === preset.value;
+                        return (
+                          <button
+                            key={preset.value}
+                            type="button"
+                            data-testid={`image-radius-${preset.value}`}
+                            onClick={() => handleRadiusChange(preset.value)}
+                            className={`px-1.5 py-1 text-[10px] rounded-md border font-medium transition-colors cursor-pointer ${
+                              isActive
+                                ? "bg-primary text-white border-primary font-semibold shadow-xs"
+                                : "border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--foreground)] hover:bg-[var(--surface-tertiary)]"
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 2. Proporción del marco */}
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-[var(--foreground)]">
+                      Proporción del marco
+                    </div>
+                    <div className="grid grid-cols-5 gap-1">
+                      {DOCUMENT_IMAGE_FRAME_RATIO_OPTIONS.map((opt) => {
+                        const isActive = normalizedFrameRatio === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            data-testid={`image-ratio-${opt.value}`}
+                            onClick={() => handleFrameRatioChange(opt.value)}
+                            className={`px-1 py-1 text-[10px] rounded-md border font-medium transition-colors cursor-pointer ${
+                              isActive
+                                ? "bg-primary text-white border-primary font-semibold shadow-xs"
+                                : "border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--foreground)] hover:bg-[var(--surface-tertiary)]"
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* 3. Ajuste Cover / Contain y Punto Focal */}
+                  {isFramed ? (
+                    <>
+                      <div className="space-y-1.5">
+                        <div className="text-[11px] font-semibold text-[var(--foreground)]">
+                          Ajuste en el marco
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <button
+                            type="button"
+                            data-testid="image-fit-cover"
+                            onClick={() => handleFitChange("cover")}
+                            className={`px-2 py-1 text-[11px] rounded-md border font-medium transition-colors cursor-pointer ${
+                              visualStyles.presentation.fit === "cover"
+                                ? "bg-primary text-white border-primary font-semibold shadow-xs"
+                                : "border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--foreground)] hover:bg-[var(--surface-tertiary)]"
+                            }`}
+                          >
+                            Cubrir
+                          </button>
+                          <button
+                            type="button"
+                            data-testid="image-fit-contain"
+                            onClick={() => handleFitChange("contain")}
+                            className={`px-2 py-1 text-[11px] rounded-md border font-medium transition-colors cursor-pointer ${
+                              visualStyles.presentation.fit === "contain"
+                                ? "bg-primary text-white border-primary font-semibold shadow-xs"
+                                : "border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--foreground)] hover:bg-[var(--surface-tertiary)]"
+                            }`}
+                          >
+                            Contener
+                          </button>
+                        </div>
+                      </div>
+
+                      {visualStyles.presentation.fit === "cover" && (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[11px] font-semibold text-[var(--foreground)]">
+                              Punto focal
+                            </span>
+                            <button
+                              type="button"
+                              data-testid="image-focal-drag-toggle"
+                              onClick={() => setIsAdjustingFocal((v) => !v)}
+                              className={`px-2 py-0.5 text-[10px] rounded border font-medium transition-colors cursor-pointer ${
+                                isFocalAdjustActive
+                                  ? "bg-primary text-white border-primary font-semibold shadow-xs"
+                                  : "border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--foreground)] hover:bg-[var(--surface-tertiary)]"
+                              }`}
+                            >
+                              {isFocalAdjustActive ? "Listo" : "Arrastrar foto"}
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-5 gap-1">
+                            {GALLERY_FOCAL_PRESETS.map((preset) => {
+                              const activePreset = getActiveFocalPreset(
+                                visualStyles.presentation.positionX,
+                                visualStyles.presentation.positionY,
+                              );
+                              return (
+                                <button
+                                  key={preset.id}
+                                  type="button"
+                                  data-testid={`image-focal-preset-${preset.id}`}
+                                  onClick={() => {
+                                    const coords = getFocalPresetCoords(preset.id);
+                                    handleFocalChange(coords.positionX, coords.positionY);
+                                  }}
+                                  className={`px-1 py-0.5 text-[10px] rounded border transition-colors cursor-pointer ${
+                                    activePreset === preset.id
+                                      ? "bg-primary text-white border-primary font-semibold shadow-xs"
+                                      : "border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--foreground)] hover:bg-[var(--surface-tertiary)]"
+                                  }`}
+                                >
+                                  {preset.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="space-y-1">
+                            <label className="flex items-center justify-between text-[10px] text-[var(--muted)]">
+                              <span>Horizontal</span>
+                              <span className="tabular-nums font-semibold text-[var(--foreground)]">
+                                {visualStyles.presentation.positionX}%
+                              </span>
+                            </label>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              data-testid="image-focal-x-slider"
+                              aria-label="Posición focal horizontal"
+                              value={visualStyles.presentation.positionX}
+                              onChange={(e) =>
+                                handleFocalChange(
+                                  Number(e.target.value),
+                                  visualStyles.presentation.positionY,
+                                )
+                              }
+                              className="w-full accent-primary h-1.5 cursor-pointer"
+                            />
+                            <label className="flex items-center justify-between text-[10px] text-[var(--muted)]">
+                              <span>Vertical</span>
+                              <span className="tabular-nums font-semibold text-[var(--foreground)]">
+                                {visualStyles.presentation.positionY}%
+                              </span>
+                            </label>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              data-testid="image-focal-y-slider"
+                              aria-label="Posición focal vertical"
+                              value={visualStyles.presentation.positionY}
+                              onChange={(e) =>
+                                handleFocalChange(
+                                  visualStyles.presentation.positionX,
+                                  Number(e.target.value),
+                                )
+                              }
+                              className="w-full accent-primary h-1.5 cursor-pointer"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <p className="text-[11px] text-[var(--muted)] leading-snug">
+                      En proporción <strong className="text-[var(--foreground)]">Original</strong> la imagen conserva sus dimensiones naturales sin recorte. Elige una proporción (16:9, 4:3, 1:1 o 3:4) para ajustar encuadre y punto focal.
+                    </p>
+                  )}
+
+                  {/* Restablecer encuadre */}
+                  <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">
+                    <button
+                      type="button"
+                      data-testid="image-framing-reset"
+                      onClick={handleResetFraming}
+                      disabled={!hasCustomFraming}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-secondary)] rounded disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Restablecer encuadre
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowFramingPopover(false)}
+                      className="px-2.5 py-1 text-[11px] bg-primary text-white rounded-md font-medium hover:bg-primary/90 cursor-pointer"
+                    >
+                      Listo
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Reemplazar imagen (Fase 5.2.1) */}
+            <button
+              type="button"
+              data-testid="image-btn-replace"
+              disabled={replaceState.status === "uploading"}
+              onClick={() => replaceInputRef.current?.click()}
+              className={`${buttonBase} ${
+                replaceState.status === "uploading" ? buttonActive : ""
+              }`}
+              title="Reemplazar imagen conservando su configuración"
+              aria-label="Reemplazar imagen"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${
+                  replaceState.status === "uploading" ? "animate-spin" : ""
+                }`}
+              />
+            </button>
+
+            <input
+              ref={replaceInputRef}
+              type="file"
+              data-testid="image-replace-input"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={handleReplaceFileChange}
+              className="hidden"
+              aria-hidden="true"
+            />
 
             <div className="h-4 w-[1px] bg-border mx-0.5" aria-hidden="true" />
 
@@ -893,13 +1599,129 @@ export function DocumentImageView({
         {/* 4. Visualización: Estado Persistido / Normal */}
         {!isUploading && !isError && (
           <div className="relative">
+            <div
+              ref={frameBoxRef}
+              onPointerDown={handleFocalPointerDown}
+              data-frame-ratio={normalizedFrameRatio}
+              data-fit={visualStyles.presentation.fit}
+              className={`relative overflow-hidden ${
+                isFramed ? `w-full ${frameAspectClass} ${visualStyles.frameClassName}` : ""
+              } ${
+                isFocalAdjustActive
+                  ? isDraggingFocal
+                    ? "cursor-grabbing ring-2 ring-neon"
+                    : "cursor-grab ring-2 ring-neon/70"
+                  : ""
+              }`}
+              style={{
+                borderRadius: effectiveRadius,
+                ...(isFramed ? { aspectRatio: normalizedFrameRatio } : {}),
+              }}
+            >
             <img
+              ref={imageElementRef}
               src={src || currentDisplayUrl || ""}
               alt={alt || ""}
               data-testid="document-image-element"
-              className="w-full h-auto object-contain rounded-md shadow-xs transition-transform"
+              className={
+                isFramed
+                  ? `absolute inset-0 w-full h-full shadow-xs transition-transform ${visualStyles.imgClassName}`
+                  : "w-full h-auto object-contain shadow-xs transition-transform"
+              }
+              style={{
+                borderRadius: effectiveRadius,
+                ...(isFramed ? visualStyles.imgStyle : {}),
+              }}
               draggable={false}
             />
+
+            {/* Indicador de modo arrastre focal */}
+            {isFocalAdjustActive && (
+              <div
+                data-testid="image-focal-drag-hint"
+                className="pointer-events-none absolute bottom-2 left-1/2 -translate-x-1/2 z-20 rounded-md bg-[var(--overlay)] px-2.5 py-1 text-[11px] font-medium text-[var(--overlay-foreground)] border border-[var(--border)] shadow-md whitespace-nowrap"
+              >
+                Arrastra sobre la foto para ajustar el encuadre ({visualStyles.presentation.positionX}% · {visualStyles.presentation.positionY}%)
+              </div>
+            )}
+
+            {/* Overlay no destructivo durante reemplazo (conserva la imagen anterior visible debajo) */}
+            {replaceState.status === "uploading" && (
+              <div
+                data-testid="image-replace-uploading"
+                className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 bg-[var(--overlay)]/90 backdrop-blur-xs p-3"
+              >
+                <div className="flex items-center gap-2">
+                  <Loader2 className="w-4 h-4 text-primary animate-spin" />
+                  <span className="text-xs font-semibold text-[var(--foreground)]">
+                    Reemplazando imagen... {Math.round(replaceState.progress)}%
+                  </span>
+                </div>
+                <div className="w-36 h-1.5 bg-[var(--surface-tertiary)] rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-primary transition-all duration-200"
+                    style={{ width: `${Math.min(100, Math.max(10, replaceState.progress))}%` }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  data-testid="image-replace-cancel-btn"
+                  aria-label="Cancelar reemplazo"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onClick={handleCancelReplace}
+                  className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] text-[var(--muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--danger)]"
+                >
+                  <X className="w-3 h-3" />
+                  Cancelar
+                </button>
+              </div>
+            )}
+
+            {/* Alerta no destructiva si falla el reemplazo (la imagen anterior se mantiene intacta) */}
+            {replaceState.status === "error" && (
+              <div
+                data-testid="image-replace-error"
+                className="absolute inset-x-2 bottom-2 z-30 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--danger)]/50 bg-[var(--overlay)] p-2 text-xs shadow-lg"
+              >
+                <div className="flex items-center gap-1.5 text-[var(--danger)] min-w-0">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{replaceState.error || "Error al reemplazar"}</span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {replaceState.file && (
+                    <button
+                      type="button"
+                      data-testid="image-replace-retry-btn"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                      }}
+                      onClick={handleRetryReplace}
+                      className="rounded bg-primary px-2 py-0.5 text-[11px] font-medium text-white hover:bg-primary/90"
+                    >
+                      Reintentar
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    data-testid="image-replace-dismiss-btn"
+                    aria-label="Cerrar error de reemplazo"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                    onClick={handleDismissReplaceError}
+                    className="rounded p-0.5 text-[var(--muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--foreground)]"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+            </div>
 
             {/* Tirador táctil y visual de movimiento en la esquina superior izquierda */}
             <div

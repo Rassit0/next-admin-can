@@ -60,6 +60,10 @@ export {
   type DocumentImageExecutionNode,
   type DocumentImageLayout,
   DOCUMENT_IMAGE_LAYOUTS,
+  type DocumentImageRadius,
+  DOCUMENT_IMAGE_RADII,
+  type DocumentImageFrameRatio,
+  DOCUMENT_IMAGE_FRAME_RATIOS,
   type DocumentMark,
   type BoldMark,
   type ItalicMark,
@@ -134,12 +138,14 @@ export {
   EditorialColumnsExtension,
   EditorialColumnExtension,
   EditorialGalleryExtension,
+  EditorialBlockquoteExtension,
   Blockquote,
   HorizontalRule,
   Link,
 } from "./extensions";
 export { EditorialColumnsView } from "./views/EditorialColumnsView";
 export { EditorialGalleryView } from "./views/EditorialGalleryView";
+export { EditorialBlockquoteView } from "./views/EditorialBlockquoteView";
 
 export { computeContentHash } from "./utils/hash";
 
@@ -185,6 +191,15 @@ export {
   serializePresentationToPuckFields,
   getGalleryImageVisualStyles,
   evaluatePresentationAfterReplace,
+  DOCUMENT_IMAGE_RADIUS_PRESETS,
+  DOCUMENT_IMAGE_FRAME_RATIO_OPTIONS,
+  normalizeDocumentImageRadius,
+  normalizeDocumentImageFrameRatio,
+  getDocumentImageFrameAspectClass,
+  isDefaultDocumentImagePresentation,
+  serializeImagePresentationToVerticalAlignment,
+  parseImagePresentationFromVerticalAlignment,
+  type DocumentImagePresentationState,
   type GalleryImagePresentationSource,
   type GalleryImageVisualStyles,
 } from "./utils/gallery-image-presentation";

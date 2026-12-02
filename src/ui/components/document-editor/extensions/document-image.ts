@@ -14,6 +14,13 @@ import {
   isValidPersistentImageSrc,
   isValidDisplayImageSrc,
 } from "../types/document-schema";
+import {
+  clampFocalPercent,
+  normalizeDocumentImageFrameRatio,
+  normalizeDocumentImageRadius,
+  parseGalleryImageFit,
+  isDefaultDocumentImagePresentation,
+} from "../utils/gallery-image-presentation";
 
 export interface DocumentImageOptions {
   inline: boolean;
@@ -112,7 +119,13 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
         | ((file: File) => Promise<DocumentImageUploadResult | null>)
         | undefined,
       uploadAssetFile: undefined as
-        | ((file: File) => Promise<DocumentImageUploadResult>)
+        | ((
+            file: File,
+            options?: {
+              signal?: AbortSignal;
+              onProgress?: (progress: number) => void;
+            },
+          ) => Promise<DocumentImageUploadResult>)
         | undefined,
       subscribe: undefined as
         | ((id: string, cb: (r: DocumentImageUploadRecord) => void) => () => void)
@@ -228,6 +241,45 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
           return "block-center";
         },
       },
+      radius: {
+        default: null,
+        parseHTML: (element: HTMLElement) => {
+          const dataRadius = element.getAttribute("data-radius");
+          const normalized = normalizeDocumentImageRadius(dataRadius);
+          if (normalized) return normalized;
+          const img = element instanceof HTMLImageElement ? element : element.querySelector("img");
+          return normalizeDocumentImageRadius(img?.style?.borderRadius);
+        },
+      },
+      fit: {
+        default: "cover",
+        parseHTML: (element: HTMLElement) => {
+          const dataFit = element.getAttribute("data-fit");
+          if (dataFit) return parseGalleryImageFit(dataFit);
+          const img = element instanceof HTMLImageElement ? element : element.querySelector("img");
+          return parseGalleryImageFit(img?.style?.objectFit);
+        },
+      },
+      positionX: {
+        default: 50,
+        parseHTML: (element: HTMLElement) => {
+          const raw = element.getAttribute("data-position-x");
+          return raw !== null ? clampFocalPercent(raw, 50) : 50;
+        },
+      },
+      positionY: {
+        default: 50,
+        parseHTML: (element: HTMLElement) => {
+          const raw = element.getAttribute("data-position-y");
+          return raw !== null ? clampFocalPercent(raw, 50) : 50;
+        },
+      },
+      frameRatio: {
+        default: "auto",
+        parseHTML: (element: HTMLElement) => {
+          return normalizeDocumentImageFrameRatio(element.getAttribute("data-frame-ratio"));
+        },
+      },
     };
   },
 
@@ -284,9 +336,26 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
       height = null,
       assetId = null,
       layout = "block-center",
+      radius = null,
+      fit = "cover",
+      positionX = 50,
+      positionY = 50,
+      frameRatio = "auto",
     } = node.attrs as DocumentImageAttrs;
 
     const resolvedLayout = layout && VALID_LAYOUT_SET.has(layout) ? layout : "block-center";
+    const resolvedRadius = normalizeDocumentImageRadius(radius);
+    const resolvedFit = parseGalleryImageFit(fit);
+    const resolvedPosX = clampFocalPercent(positionX, 50);
+    const resolvedPosY = clampFocalPercent(positionY, 50);
+    const resolvedFrameRatio = normalizeDocumentImageFrameRatio(frameRatio);
+    const hasCustomPresentation = !isDefaultDocumentImagePresentation({
+      fit: resolvedFit,
+      positionX: resolvedPosX,
+      positionY: resolvedPosY,
+      frameRatio: resolvedFrameRatio,
+    });
+
     const figureAttrs: Record<string, string> = {
       class: `doc-image doc-image--${resolvedLayout}`,
       "data-node": "documentImage",
@@ -301,6 +370,15 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
     }
     if (height) {
       figureAttrs["data-height"] = String(height);
+    }
+    if (resolvedRadius) {
+      figureAttrs["data-radius"] = resolvedRadius;
+    }
+    if (hasCustomPresentation) {
+      figureAttrs["data-fit"] = resolvedFit;
+      figureAttrs["data-position-x"] = String(resolvedPosX);
+      figureAttrs["data-position-y"] = String(resolvedPosY);
+      figureAttrs["data-frame-ratio"] = resolvedFrameRatio;
     }
 
     const styleParts: string[] = [];
@@ -364,6 +442,11 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
             width: attrs.width ?? null,
             height: attrs.height ?? null,
             layout: resolvedLayout,
+            radius: normalizeDocumentImageRadius(attrs.radius),
+            fit: parseGalleryImageFit(attrs.fit),
+            positionX: clampFocalPercent(attrs.positionX, 50),
+            positionY: clampFocalPercent(attrs.positionY, 50),
+            frameRatio: normalizeDocumentImageFrameRatio(attrs.frameRatio),
           });
 
           if (!dispatch) return true;
