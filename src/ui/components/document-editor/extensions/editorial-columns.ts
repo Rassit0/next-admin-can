@@ -309,6 +309,20 @@ export const EditorialColumnsExtension = Node.create({
 
           if (colsPos === -1 || !colsNode) return false;
 
+          // Verificar si la composición contiene imágenes para evitar asignar 40-60 (no persistible en TextImage/ImageText)
+          let hasImages = false;
+          colsNode.descendants((child) => {
+            if (child.type.name === "documentImage") {
+              hasImages = true;
+              return false;
+            }
+            return true;
+          });
+
+          if (hasImages && attrs.ratio === "40-60") {
+            return false;
+          }
+
           if (dispatch) {
             const currentAttrs = colsNode.attrs as EditorialColumnsAttrs;
             const targetColumns =

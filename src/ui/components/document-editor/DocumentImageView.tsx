@@ -602,7 +602,7 @@ export function DocumentImageView({
         layout,
       )}`}
       style={{
-        width: resolvedWidth,
+        width: layout === "full-width" ? "100%" : resolvedWidth,
         maxWidth: "100%",
       }}
     >

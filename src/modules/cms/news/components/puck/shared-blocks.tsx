@@ -145,7 +145,10 @@ export const ImageBlock = ({
     layout === "float-right" || (!layout && alignment === "flex-end");
   const isFullWidth =
     layout === "full-width" ||
-    (!layout && !isFloatLeft && !isFloatRight && size === "100%");
+    (!layout &&
+      !isFloatLeft &&
+      !isFloatRight &&
+      (verticalAlignment === "stretch" || size === "100%"));
 
   if (isFloatLeft || isFloatRight) {
     const floatClasses = isFloatLeft

@@ -674,6 +674,14 @@ export const NewsEditorForm = ({
             );
             return false;
           }
+
+          const colRatio = (block.attrs as { ratio?: string })?.ratio;
+          if (cols === 2 && imgCount === 1 && colRatio === "40-60") {
+            toast.error(
+              "Las composiciones de Imagen + Texto admiten únicamente las proporciones 50/50 y 60/40. Cambia la proporción antes de guardar para evitar pérdida de diseño.",
+            );
+            return false;
+          }
         }
 
         // Fase 4.3 y 4.3.1: Validaciones preventivas de galerías editoriales

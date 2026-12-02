@@ -729,6 +729,10 @@ function convertPuckBlocksToNodes(
         const caption = typeof props.caption === "string" ? props.caption : null;
         const alignment =
           typeof props.alignment === "string" ? props.alignment : null;
+        const verticalAlignment =
+          typeof props.verticalAlignment === "string"
+            ? props.verticalAlignment
+            : null;
         const explicitLayout =
           typeof props.layout === "string" ? props.layout : null;
 
@@ -744,6 +748,8 @@ function convertPuckBlocksToNodes(
           layout = "float-left";
         } else if (alignment === "flex-end" || alignment === "right") {
           layout = "float-right";
+        } else if (verticalAlignment === "stretch") {
+          layout = "full-width";
         }
 
         if (!assetId && src) {
@@ -772,8 +778,11 @@ function convertPuckBlocksToNodes(
             radius: typeof props.radius === "string" ? props.radius : null,
             alignment: alignment as "flex-start" | "center" | "flex-end" | null,
             verticalAlignment:
-              typeof props.verticalAlignment === "string"
-                ? (props.verticalAlignment as "flex-start" | "center" | "flex-end")
+              verticalAlignment === "flex-start" ||
+              verticalAlignment === "center" ||
+              verticalAlignment === "flex-end" ||
+              verticalAlignment === "stretch"
+                ? verticalAlignment
                 : null,
           },
         });

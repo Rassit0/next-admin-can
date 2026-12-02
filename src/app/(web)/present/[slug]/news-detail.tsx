@@ -654,12 +654,14 @@ export function NewsDetail({
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {relatedNews.slice(0, 3).map((item) => (
-              <Link
-                key={item.id}
-                href={`/ present / ${ item.slug } `}
-                className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-card transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:border-neon/50"
-              >
+            {relatedNews.slice(0, 3).map((item) => {
+              const normalizedSlug = item.slug.trim().replace(/^\/+/, "");
+              return (
+                <Link
+                  key={item.id}
+                  href={`/present/${normalizedSlug}`}
+                  className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-card transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:border-neon/50"
+                >
                 {item.imageUrl ? (
                   <div className="relative aspect-video w-full overflow-hidden bg-muted/20">
                     <Image
@@ -701,7 +703,8 @@ export function NewsDetail({
                   </div>
                 </div>
               </Link>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

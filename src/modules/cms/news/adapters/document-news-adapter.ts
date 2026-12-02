@@ -50,11 +50,18 @@ function mapLayoutToPuckAlignment(layout?: string): "flex-start" | "center" | "f
 }
 
 /**
- * Mapea la alineación de Puck al layout de DocumentEditor.
+ * Mapea la alineación y verticalAlignment de Puck al layout de DocumentEditor.
+ * El contrato backend actual (structured-content.validator.ts) descarta `layout` en bloques Image,
+ * pero conserva `size`, `alignment` y `verticalAlignment`. Para `full-width`, el adaptador serializa
+ * `size: "100%"`, `alignment: "center"` y `verticalAlignment: "stretch"` (valor CSS válido).
  */
-function mapPuckAlignmentToLayout(alignment?: string): "float-left" | "block-center" | "float-right" {
+function mapPuckAlignmentToLayout(
+  alignment?: string,
+  verticalAlignment?: string,
+): "float-left" | "block-center" | "float-right" | "full-width" {
   if (alignment === "flex-start" || alignment === "left") return "float-left";
   if (alignment === "flex-end" || alignment === "right") return "float-right";
+  if (verticalAlignment === "stretch") return "full-width";
   return "block-center";
 }
 
@@ -445,11 +452,15 @@ export function newsToDocumentEditorContent(news?: Partial<INews> | null): {
           const alt = typeof props.alt === "string" ? escapeHtml(props.alt) : "";
           const caption = typeof props.caption === "string" ? escapeHtml(props.caption) : "";
           const alignment = typeof props.alignment === "string" ? props.alignment : undefined;
+          const verticalAlignment =
+            typeof props.verticalAlignment === "string" ? props.verticalAlignment : undefined;
           const explicitLayout = typeof props.layout === "string" ? props.layout : undefined;
-          const layout = explicitLayout || mapPuckAlignmentToLayout(alignment);
+          const layout = explicitLayout || mapPuckAlignmentToLayout(alignment, verticalAlignment);
 
           const size =
-            props.size !== undefined && props.size !== null
+            layout === "full-width"
+              ? "100%"
+              : props.size !== undefined && props.size !== null
               ? typeof props.size === "number"
                 ? `${props.size}px`
                 : String(props.size)
@@ -715,14 +726,17 @@ export function documentEditorToNewsPayload(params: {
         const alt = typeof node.attrs?.alt === "string" ? node.attrs.alt : "";
         const caption = typeof node.attrs?.caption === "string" ? node.attrs.caption : undefined;
         const layout = typeof node.attrs?.layout === "string" ? node.attrs.layout : "block-center";
+        const isFullWidth = layout === "full-width";
         const alignment = mapLayoutToPuckAlignment(layout);
 
         const width = node.attrs?.width;
-        const size = width
-          ? typeof width === "number"
-            ? `${width}px`
-            : String(width)
-          : undefined;
+        const size = isFullWidth
+          ? "100%"
+          : width
+            ? typeof width === "number"
+              ? `${width}px`
+              : String(width)
+            : undefined;
 
         assetIdsSet.add(assetId);
 
@@ -735,6 +749,7 @@ export function documentEditorToNewsPayload(params: {
             alt,
             caption,
             alignment,
+            ...(isFullWidth ? { verticalAlignment: "stretch" } : {}),
             layout,
             ...(size ? { size } : {}),
           },

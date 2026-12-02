@@ -23,6 +23,9 @@ import { getGalleryImageVisualStyles } from "../utils/gallery-image-presentation
 import { sanitizeSafeImageSrc } from "../utils/document-sanitizer";
 import { cn } from "@/lib/utils";
 
+/** Paso canónico de sangría compartido con IndentationExtension y document-news-adapter (24px por nivel). */
+const CANONICAL_INDENT_STEP_PX = 24;
+
 const SAFE_CSS_LENGTH_REGEX = /^\d+(\.\d+)?(px|rem|em|%)$/i;
 
 function getSafeCssLength(val: unknown): string | undefined {
@@ -109,10 +112,10 @@ function renderParagraph(node: NormalizedParagraphNode, customClassName: string)
     style.marginBottom = node.attrs.marginBottom;
   }
   if (node.attrs?.indentLeft) {
-    style.paddingLeft = `${node.attrs.indentLeft * 16}px`;
+    style.marginLeft = `${node.attrs.indentLeft * CANONICAL_INDENT_STEP_PX}px`;
   }
   if (node.attrs?.indentRight) {
-    style.paddingRight = `${node.attrs.indentRight * 16}px`;
+    style.marginRight = `${node.attrs.indentRight * CANONICAL_INDENT_STEP_PX}px`;
   }
   if (node.attrs?.firstLineIndent) {
     style.textIndent = node.attrs.firstLineIndent;

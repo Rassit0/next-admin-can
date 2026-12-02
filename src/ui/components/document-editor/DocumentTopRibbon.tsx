@@ -387,7 +387,7 @@ export function DocumentTopRibbon({
           </div>
           <div>
             <div className="text-xs font-semibold text-foreground">2 Columnas (40 / 60)</div>
-            <div className="text-[10px] text-muted-foreground">Lateral izquierda y principal derecha</div>
+            <div className="text-[10px] text-muted-foreground">Solo texto · Lateral izquierda y principal derecha</div>
           </div>
         </button>
 

@@ -124,7 +124,7 @@ export interface NormalizedImageAttrs {
   height?: string | number | null;
   radius?: string | null;
   alignment?: "flex-start" | "center" | "flex-end" | null;
-  verticalAlignment?: "flex-start" | "center" | "flex-end" | null;
+  verticalAlignment?: "flex-start" | "center" | "flex-end" | "stretch" | null;
 }
 
 export interface NormalizedColumnsAttrs {

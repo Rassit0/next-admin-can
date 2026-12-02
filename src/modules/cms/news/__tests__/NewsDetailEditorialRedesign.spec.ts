@@ -247,12 +247,14 @@ describe("Gestión360 — Fase 2: Rediseño Editorial de NewsDetail y NewsPrevie
       );
 
       expect(screen.getByText("Noticias Relacionadas")).toBeInTheDocument();
-      expect(
-        screen.getByText("Se confirma el nuevo refuerzo para la próxima temporada")
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText("Avanzan las obras de modernización del estadio principal")
-      ).toBeInTheDocument();
+      const firstRelatedLink = screen.getByRole("link", {
+        name: /Se confirma el nuevo refuerzo para la próxima temporada/i,
+      });
+      const secondRelatedLink = screen.getByRole("link", {
+        name: /Avanzan las obras de modernización del estadio principal/i,
+      });
+      expect(firstRelatedLink).toHaveAttribute("href", "/present/nuevo-refuerzo-temporada");
+      expect(secondRelatedLink).toHaveAttribute("href", "/present/renovacion-estadio-can");
     });
 
     it("renderiza etiquetas asociadas al artículo", () => {

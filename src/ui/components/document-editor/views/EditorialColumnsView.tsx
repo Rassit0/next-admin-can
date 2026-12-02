@@ -40,11 +40,15 @@ export const EditorialColumnsView: React.FC<NodeViewProps> = ({
   const hasMultipleImages = imageCount > 1;
   const isImageTextComposition = columns === 2 && imageCount === 1;
   const hasUnsupportedImageInThreeCols = columns === 3 && hasImages;
+  const hasUnsupportedRatioWithImage = columns === 2 && hasImages && ratio === "40-60";
 
   const isEditable = editor.isEditable;
   const showControls = isEditable && (selected || isHovered);
 
   const handleRatioChange = (newRatio: EditorialColumnsRatio) => {
+    if (newRatio === "40-60" && hasImages) {
+      return; // Contrato backend TextImage/ImageText solo admite 50-50 y 60-40
+    }
     updateAttributes({ ratio: newRatio });
   };
 
@@ -76,7 +80,7 @@ export const EditorialColumnsView: React.FC<NodeViewProps> = ({
       data-node="editorialColumnsWrapper"
     >
       {/* Alerta visible permanente si hay una estructura no soportada para persistencia */}
-      {isEditable && (hasUnsupportedImageInThreeCols || hasMultipleImages) && (
+      {isEditable && (hasUnsupportedImageInThreeCols || hasMultipleImages || hasUnsupportedRatioWithImage) && (
         <div
           contentEditable={false}
           className="flex items-center gap-2 p-2 mb-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-200 text-xs select-none"
@@ -85,7 +89,9 @@ export const EditorialColumnsView: React.FC<NodeViewProps> = ({
           <span className="flex-1">
             {hasUnsupportedImageInThreeCols
               ? "Las composiciones de 3 columnas solo admiten texto. Para utilizar imágenes combinadas con texto, cambie a 2 columnas."
-              : `Una composición de 2 columnas admite como máximo una imagen combinada con texto (contiene ${imageCount} imágenes).`}
+              : hasMultipleImages
+              ? `Una composición de 2 columnas admite como máximo una imagen combinada con texto (contiene ${imageCount} imágenes).`
+              : "Las composiciones de Imagen + Texto admiten únicamente las proporciones 50/50 y 60/40. Cambia la proporción a 50/50 o 60/40 para guardar sin pérdida de diseño."}
           </span>
         </div>
       )}
@@ -182,12 +188,22 @@ export const EditorialColumnsView: React.FC<NodeViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleRatioChange("40-60")}
+                  disabled={hasImages}
+                  aria-disabled={hasImages}
                   className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors ${
                     ratio === "40-60"
-                      ? "bg-white text-oxford shadow-xs font-bold border border-border/80"
+                      ? hasImages
+                        ? "bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-500/40 cursor-not-allowed"
+                        : "bg-white text-oxford shadow-xs font-bold border border-border/80"
+                      : hasImages
+                      ? "opacity-40 cursor-not-allowed text-muted-foreground"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
-                  title="Distribución lateral / principal 40% / 60%"
+                  title={
+                    hasImages
+                      ? "Las composiciones de Imagen + Texto solo admiten 50/50 y 60/40. La proporción 40/60 está disponible únicamente para columnas de texto."
+                      : "Distribución lateral / principal 40% / 60%"
+                  }
                 >
                   40 / 60
                 </button>
