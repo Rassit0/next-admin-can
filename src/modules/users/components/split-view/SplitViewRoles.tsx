@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   Button,
   Input,
@@ -64,6 +64,19 @@ export const SplitViewRoles: React.FC<Props> = ({
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [permissionSearch, setPermissionSearch] = useState("");
+
+  useEffect(() => {
+    if (!selectedRole || isEditing || isCreating) return;
+    const refreshed = initialRoles.find((r) => r.id === selectedRole.id);
+    if (refreshed) {
+      setSelectedRole(refreshed);
+      setName(refreshed.name);
+      setDescription(refreshed.description || "");
+      setSelectedPermissions(
+        (refreshed as any).permissions?.map((p: any) => p.permission.id) || [],
+      );
+    }
+  }, [initialRoles, selectedRole?.id, isEditing, isCreating]);
 
   // Handle select role
   const handleSelect = (role: IRole) => {
@@ -490,7 +503,7 @@ export const SplitViewRoles: React.FC<Props> = ({
                                         {p.name}
                                       </span>
                                       {p.description && (
-                                        <span className="text-xs text-muted font-normal line-clamp-1">
+                                        <span className="text-xs text-muted font-normal leading-snug">
                                           {p.description}
                                         </span>
                                       )}

@@ -3,6 +3,7 @@ import { api } from "@/utils/api";
 import { ServiceResponse } from "@/types/api";
 import { handleServerAction } from "@/utils";
 import { auth } from "@/auth";
+import { updateTag } from "next/cache";
 
 export interface IRole {
   id: string;
@@ -46,10 +47,13 @@ export const createRole = async (
   if (!session?.user?.token) return { error: true, statusCode: 401, message: "No autorizado" };
 
   return handleServerAction(async () => {
-    const res = await api.post<IRole>("roles", data, {
+    const res = await api.post<{ data?: IRole; message?: string } | IRole>("roles", data, {
       headers: { Authorization: `Bearer ${session.user.token}` },
     });
-    return { error: false, data: res, message: "Rol creado" };
+    updateTag("roles");
+    updateTag("permissions");
+    const role = (res as { data?: IRole })?.data ?? (res as IRole);
+    return { error: false, data: role, message: "Rol creado" };
   });
 };
 
@@ -61,10 +65,13 @@ export const updateRole = async (
   if (!session?.user?.token) return { error: true, statusCode: 401, message: "No autorizado" };
 
   return handleServerAction(async () => {
-    const res = await api.patch<IRole>(`roles/${id}`, data, {
+    const res = await api.patch<{ data?: IRole; message?: string } | IRole>(`roles/${id}`, data, {
       headers: { Authorization: `Bearer ${session.user.token}` },
     });
-    return { error: false, data: res, message: "Rol actualizado" };
+    updateTag("roles");
+    updateTag("permissions");
+    const role = (res as { data?: IRole })?.data ?? (res as IRole);
+    return { error: false, data: role, message: "Rol actualizado" };
   });
 };
 
@@ -73,10 +80,13 @@ export const deleteRole = async (id: string): Promise<ServiceResponse<IRole>> =>
   if (!session?.user?.token) return { error: true, statusCode: 401, message: "No autorizado" };
 
   return handleServerAction(async () => {
-    const res = await api.delete<IRole>(`roles/${id}`, {
+    const res = await api.delete<{ data?: IRole; message?: string } | IRole>(`roles/${id}`, {
       headers: { Authorization: `Bearer ${session.user.token}` },
     });
-    return { error: false, data: res, message: "Rol eliminado" };
+    updateTag("roles");
+    updateTag("permissions");
+    const role = (res as { data?: IRole })?.data ?? (res as IRole);
+    return { error: false, data: role, message: "Rol eliminado" };
   });
 };
 

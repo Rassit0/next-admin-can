@@ -22,6 +22,9 @@ export default async function QuickOperationsLayout({ children }: LayoutProps) {
   }
 
   const userPermissions = context.permissions || [];
+  const canRegularizeMemberships = userPermissions.includes(
+    "REGULARIZE_MEMBERSHIP_CHARGES",
+  );
 
   const allowedRoutes = getAllowedChildRoutes(
     "quick-operations",
@@ -65,7 +68,7 @@ export default async function QuickOperationsLayout({ children }: LayoutProps) {
                   title="Operaciones Rápidas"
                   description="Gestión unificada de secretaría, operaciones y flujo de caja."
                 />
-                <TriggerLateFeesButton />
+                {canRegularizeMemberships && <TriggerLateFeesButton />}
               </div>
 
               <TabsRouteNavigation
