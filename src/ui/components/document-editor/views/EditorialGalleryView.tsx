@@ -24,6 +24,7 @@ import {
   RotateCcw,
   Crop,
   Move,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -142,6 +143,7 @@ export const EditorialGalleryView: React.FC<NodeViewProps> = ({
   getPos,
 }) => {
   const [isHovered, setIsHovered] = useState(false);
+  const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [editingImageId, setEditingImageId] = useState<string | null>(null);
   const [editAlt, setEditAlt] = useState("");
   const [editCaption, setEditCaption] = useState("");
@@ -186,6 +188,10 @@ export const EditorialGalleryView: React.FC<NodeViewProps> = ({
     : [];
 
   const isEditable = editor.isEditable;
+  const effectiveSelectedImageId =
+    selectedImageId && images.some((i) => i.id === selectedImageId)
+      ? selectedImageId
+      : null;
   const uploadingCount = images.filter((i) => i.status === "uploading").length;
   const errorCount = images.filter((i) => i.status === "error").length;
 
@@ -1254,6 +1260,7 @@ export const EditorialGalleryView: React.FC<NodeViewProps> = ({
                 const isUploading = img.status === "uploading";
                 const isError = img.status === "error";
                 const isFramingThis = framingImageId === img.id;
+                const isSelectedItem = effectiveSelectedImageId === img.id;
                 const { wrapperClasses, aspectClasses } = getGalleryItemClasses(
                   layout,
                   idx,
@@ -1281,19 +1288,56 @@ export const EditorialGalleryView: React.FC<NodeViewProps> = ({
                   <div
                     key={img.id}
                     data-testid="editorial-gallery-item"
+                    data-image-id={img.id}
+                    data-selected={isSelectedItem ? "true" : undefined}
                     data-status={img.status || "completed"}
                     data-fit={visualStyles.presentation.fit}
                     data-position-x={visualStyles.presentation.positionX}
                     data-position-y={visualStyles.presentation.positionY}
-                    className={`editorial-gallery-item-wrapper editorial-gallery__item relative group/item flex flex-col rounded-lg overflow-hidden border transition-all ${
-                      isFramingThis
-                        ? "border-[#0284c7] ring-2 ring-[#0284c7]/30 bg-[var(--surface)]"
+                    tabIndex={isEditable && !isFramingThis ? 0 : undefined}
+                    aria-label={
+                      isEditable
+                        ? `Imagen ${idx + 1} de ${images.length}${img.alt ? `: ${img.alt}` : ""}${isSelectedItem ? " (seleccionada)" : ""}`
+                        : undefined
+                    }
+                    onKeyDown={(e) => {
+                      if (!isEditable || isFramingThis || editingImageId === img.id) return;
+                      const target = e.target as HTMLElement;
+                      if (target.tagName === "INPUT" || target.tagName === "TEXTAREA") return;
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        selectGalleryNode();
+                        setSelectedImageId(img.id);
+                      } else if (e.key === "Escape" && isSelectedItem) {
+                        e.preventDefault();
+                        setSelectedImageId(null);
+                      } else if (e.key === "ArrowLeft" && isSelectedItem && idx > 0) {
+                        e.preventDefault();
+                        handleMoveImage(idx, "left");
+                      } else if (
+                        e.key === "ArrowRight" &&
+                        isSelectedItem &&
+                        idx < images.length - 1
+                      ) {
+                        e.preventDefault();
+                        handleMoveImage(idx, "right");
+                      }
+                    }}
+                    className={`editorial-gallery-item-wrapper editorial-gallery__item relative group/item flex flex-col rounded-lg overflow-hidden border transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0284c7] ${
+                      isFramingThis || isSelectedItem
+                        ? "border-[#0284c7] ring-2 ring-[#0284c7]/45 bg-[var(--surface)] shadow-sm"
                         : "border-[var(--border)] bg-[var(--surface-secondary)]"
                     } ${wrapperClasses}`}
                   >
-                    {/* Contenedor de Imagen con Aspect Ratio y soporte de arrastre focal */}
+                    {/* Contenedor de Imagen con selección táctil explícita y soporte de arrastre focal */}
                     <div
                       data-gallery-framing-surface={isFramingThis ? "true" : undefined}
+                      onClick={(e) => {
+                        if (!isEditable || isFramingThis || isUploading || isError) return;
+                        e.stopPropagation();
+                        selectGalleryNode();
+                        setSelectedImageId((prev) => (prev === img.id ? prev : img.id));
+                      }}
                       onPointerDown={(e) => handleFramingPointerDown(e, img.id)}
                       onPointerMove={(e) => handleFramingPointerMove(e, img.id)}
                       onPointerUp={handleFramingPointerUp}
@@ -1303,6 +1347,8 @@ export const EditorialGalleryView: React.FC<NodeViewProps> = ({
                           ? isDraggingFrame
                             ? "cursor-grabbing touch-none select-none"
                             : "cursor-grab touch-none select-none"
+                          : isEditable
+                          ? "cursor-pointer"
                           : ""
                       }`}
                     >
@@ -1418,15 +1464,17 @@ export const EditorialGalleryView: React.FC<NodeViewProps> = ({
                         </div>
                       )}
 
-                      {/* Controles Flotantes sobre la Imagen (ocultos mientras se arrastra el encuadre; visibles en hover o selección) */}
+                      {/* Controles Flotantes sobre la Imagen (visibles siempre al seleccionar esta imagen en táctil/tablet/desktop o al pasar el puntero) */}
                       {isEditable && !isUploading && !isError && !isFramingThis && (
                         <div
                           contentEditable={false}
+                          data-testid={`gallery-item-controls-${idx}`}
                           onMouseDown={(e) => e.stopPropagation()}
-                          className={`absolute top-1.5 inset-x-1.5 z-10 flex items-center justify-between transition-opacity bg-black/75 rounded-md px-1.5 py-1 text-white text-xs backdrop-blur-xs ${
-                            selected
-                              ? "opacity-95 sm:opacity-0 sm:group-hover/item:opacity-100"
-                              : "opacity-0 group-hover/item:opacity-100"
+                          onClick={(e) => e.stopPropagation()}
+                          className={`absolute top-1.5 inset-x-1.5 z-10 flex flex-wrap items-center justify-between gap-1 transition-opacity bg-black/80 rounded-lg px-1.5 py-1 text-white text-xs backdrop-blur-xs ${
+                            isSelectedItem
+                              ? "opacity-100"
+                              : "opacity-0 group-hover/item:opacity-100 group-focus-within/item:opacity-100"
                           }`}
                         >
                           {/* Índice y Botones de Reordenamiento */}
@@ -1437,14 +1485,15 @@ export const EditorialGalleryView: React.FC<NodeViewProps> = ({
                               aria-label="Mover imagen hacia atrás"
                               onClick={(e) => {
                                 e.stopPropagation();
+                                setSelectedImageId(img.id);
                                 handleMoveImage(idx, "left");
                               }}
-                              className="p-1 rounded hover:bg-white/20 disabled:opacity-30 disabled:hover:bg-transparent transition-colors cursor-pointer"
+                              className="inline-flex items-center justify-center min-w-[30px] min-h-[30px] sm:min-w-[26px] sm:min-h-[26px] p-1 rounded hover:bg-white/20 disabled:opacity-30 disabled:hover:bg-transparent transition-colors cursor-pointer"
                               title="Mover imagen hacia atrás"
                             >
-                              <ChevronLeft className="w-3.5 h-3.5" />
+                              <ChevronLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             </button>
-                            <span className="text-[10px] font-semibold tabular-nums px-1">
+                            <span className="text-[11px] font-semibold tabular-nums px-1">
                               {idx + 1}
                             </span>
                             <button
@@ -1453,25 +1502,27 @@ export const EditorialGalleryView: React.FC<NodeViewProps> = ({
                               aria-label="Mover imagen hacia adelante"
                               onClick={(e) => {
                                 e.stopPropagation();
+                                setSelectedImageId(img.id);
                                 handleMoveImage(idx, "right");
                               }}
-                              className="p-1 rounded hover:bg-white/20 disabled:opacity-30 disabled:hover:bg-transparent transition-colors cursor-pointer"
+                              className="inline-flex items-center justify-center min-w-[30px] min-h-[30px] sm:min-w-[26px] sm:min-h-[26px] p-1 rounded hover:bg-white/20 disabled:opacity-30 disabled:hover:bg-transparent transition-colors cursor-pointer"
                               title="Mover imagen hacia adelante"
                             >
-                              <ChevronRight className="w-3.5 h-3.5" />
+                              <ChevronRight className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             </button>
                           </div>
 
-                          {/* Botones de Encuadre, Reemplazo, Edición Alt/Caption y Eliminación */}
-                          <div className="flex items-center gap-1">
+                          {/* Botones de Encuadre, Reemplazo, Edición Alt/Caption, Eliminación y Cerrar selección */}
+                          <div className="flex items-center gap-0.5">
                             <button
                               type="button"
                               aria-label="Editar encuadre"
                               onClick={(e) => {
                                 e.stopPropagation();
+                                setSelectedImageId(img.id);
                                 handleStartEditFraming(img);
                               }}
-                              className={`p-1 rounded transition-colors cursor-pointer ${
+                              className={`inline-flex items-center justify-center min-w-[30px] min-h-[30px] sm:min-w-[26px] sm:min-h-[26px] p-1 rounded transition-colors cursor-pointer ${
                                 hasCustomFraming
                                   ? "bg-[#0284c7] text-white hover:bg-[#0369a1]"
                                   : "hover:bg-white/20 text-white"
@@ -1482,44 +1533,62 @@ export const EditorialGalleryView: React.FC<NodeViewProps> = ({
                                   : "Editar encuadre (Ajustar imagen)"
                               }
                             >
-                              <Crop className="w-3.5 h-3.5" />
+                              <Crop className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             </button>
                             <button
                               type="button"
                               aria-label="Reemplazar archivo de imagen"
                               onClick={(e) => {
                                 e.stopPropagation();
+                                setSelectedImageId(img.id);
                                 handleTriggerReplaceImage(img.id);
                               }}
-                              className="p-1 rounded hover:bg-white/20 transition-colors cursor-pointer"
+                              className="inline-flex items-center justify-center min-w-[30px] min-h-[30px] sm:min-w-[26px] sm:min-h-[26px] p-1 rounded hover:bg-white/20 transition-colors cursor-pointer"
                               title="Reemplazar archivo de imagen (conserva metadatos)"
                             >
-                              <RefreshCw className="w-3.5 h-3.5" />
+                              <RefreshCw className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             </button>
                             <button
                               type="button"
                               aria-label="Editar texto alternativo y pie de foto"
                               onClick={(e) => {
                                 e.stopPropagation();
+                                setSelectedImageId(img.id);
                                 handleStartEditMeta(img);
                               }}
-                              className="p-1 rounded hover:bg-white/20 transition-colors cursor-pointer"
+                              className="inline-flex items-center justify-center min-w-[30px] min-h-[30px] sm:min-w-[26px] sm:min-h-[26px] p-1 rounded hover:bg-white/20 transition-colors cursor-pointer"
                               title="Editar texto alternativo y pie de foto"
                             >
-                              <Edit2 className="w-3.5 h-3.5" />
+                              <Edit2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             </button>
                             <button
                               type="button"
                               aria-label="Quitar esta imagen de la galería"
                               onClick={(e) => {
                                 e.stopPropagation();
+                                if (selectedImageId === img.id) setSelectedImageId(null);
                                 handleRemoveImage(idx);
                               }}
-                              className="p-1 rounded hover:bg-destructive/80 text-destructive-foreground transition-colors cursor-pointer"
+                              className="inline-flex items-center justify-center min-w-[30px] min-h-[30px] sm:min-w-[26px] sm:min-h-[26px] p-1 rounded hover:bg-red-600/80 text-white transition-colors cursor-pointer"
                               title="Quitar esta imagen de la galería"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             </button>
+                            {isSelectedItem && (
+                              <button
+                                type="button"
+                                data-testid={`gallery-item-deselect-${idx}`}
+                                aria-label="Cerrar selección de imagen"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedImageId(null);
+                                }}
+                                className="inline-flex items-center justify-center min-w-[30px] min-h-[30px] sm:min-w-[26px] sm:min-h-[26px] p-1 rounded hover:bg-white/20 text-white/90 transition-colors cursor-pointer"
+                                title="Cerrar selección"
+                              >
+                                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
                       )}

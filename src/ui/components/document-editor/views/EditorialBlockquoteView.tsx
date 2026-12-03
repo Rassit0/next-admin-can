@@ -10,11 +10,13 @@ export function EditorialBlockquoteView({
   node,
   updateAttributes,
   selected,
+  getPos,
 }: ReactNodeViewProps) {
   const author = typeof node.attrs?.author === "string" ? node.attrs.author : "";
   const [isEditingAuthor, setIsEditingAuthor] = useState(false);
   const [authorDraft, setAuthorDraft] = useState(author);
   const [isHovered, setIsHovered] = useState(false);
+  const [isSelectionInside, setIsSelectionInside] = useState(false);
   const prevAuthorRef = useRef(author);
 
   useEffect(() => {
@@ -23,6 +25,26 @@ export function EditorialBlockquoteView({
       setAuthorDraft(author);
     }
   }, [author]);
+
+  // Detectar si el cursor está dentro de esta cita (permite mostrar acciones en touch sin hover)
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || typeof editor.on !== "function") return;
+    const sync = () => {
+      try {
+        const pos = typeof getPos === "function" ? getPos() : undefined;
+        if (typeof pos !== "number") return;
+        const { from, to } = editor.state.selection;
+        const inside = from >= pos && to <= pos + node.nodeSize;
+        setIsSelectionInside((prev) => (prev === inside ? prev : inside));
+      } catch {
+        // ignore
+      }
+    };
+    editor.on("selectionUpdate", sync);
+    return () => {
+      editor.off("selectionUpdate", sync);
+    };
+  }, [editor, getPos, node]);
 
   const isEditable = Boolean(editor?.isEditable);
 
@@ -43,7 +65,8 @@ export function EditorialBlockquoteView({
     setIsEditingAuthor(false);
   };
 
-  const showAuthorAction = isEditable && (selected || isHovered || Boolean(author) || isEditingAuthor);
+  const isActive = Boolean(selected || isSelectionInside || isHovered || isEditingAuthor);
+  const showAuthorAction = isEditable && (isActive || Boolean(author));
 
   return (
     <NodeViewWrapper
@@ -145,7 +168,9 @@ export function EditorialBlockquoteView({
                   data-testid="blockquote-author-remove-btn"
                   aria-label="Quitar autor de la cita"
                   onClick={clearAuthor}
-                  className="rounded p-0.5 text-[var(--muted)]/70 opacity-0 group-hover:opacity-100 hover:bg-[var(--surface-secondary)] hover:text-[var(--danger)] transition-all cursor-pointer"
+                  className={`rounded p-1 text-[var(--muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--danger)] transition-all cursor-pointer ${
+                    isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                  }`}
                   title="Quitar autor"
                 >
                   <X className="h-3 w-3" />

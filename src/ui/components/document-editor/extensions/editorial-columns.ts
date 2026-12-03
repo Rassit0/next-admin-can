@@ -38,6 +38,23 @@ declare module "@tiptap/core" {
        * (párrafos, encabezados, citas, listas, imágenes) como bloques secuenciales en el documento.
        */
       unsetEditorialColumns: () => ReturnType;
+      /**
+       * Intercambia el contenido completo de dos columnas de la composición editorial activa
+       * (por defecto columna 0 y 1) en una sola transacción atómica compatible con Undo/Redo.
+       */
+      swapEditorialColumns: (
+        indexA?: number,
+        indexB?: number,
+        targetPos?: number,
+      ) => ReturnType;
+      /**
+       * Desplaza una columna hacia la izquierda o derecha dentro de una composición de 2 o 3 columnas.
+       */
+      moveEditorialColumn: (
+        fromIndex: number,
+        direction: "left" | "right",
+        targetPos?: number,
+      ) => ReturnType;
     };
   }
 }
@@ -450,6 +467,96 @@ export const EditorialColumnsExtension = Node.create({
           }
 
           return true;
+        },
+
+      swapEditorialColumns:
+        (indexA = 0, indexB = 1, targetPos?: number) =>
+        ({ tr, state, dispatch }) => {
+          const { schema, selection } = state;
+          const colsType = schema.nodes.editorialColumns;
+          if (!colsType) return false;
+
+          let colsPos = -1;
+          let colsNode: PMNode | null = null;
+
+          if (
+            typeof targetPos === "number" &&
+            targetPos >= 0 &&
+            targetPos < state.doc.content.size
+          ) {
+            const candidate = state.doc.nodeAt(targetPos);
+            if (candidate && candidate.type === colsType) {
+              colsPos = targetPos;
+              colsNode = candidate;
+            }
+          }
+
+          if (colsPos === -1) {
+            if (selection instanceof NodeSelection && selection.node.type === colsType) {
+              colsPos = selection.from;
+              colsNode = selection.node;
+            } else {
+              for (let d = selection.$from.depth; d > 0; d--) {
+                const node = selection.$from.node(d);
+                if (node.type === colsType) {
+                  colsPos = selection.$from.before(d);
+                  colsNode = node;
+                  break;
+                }
+              }
+            }
+          }
+
+          if (colsPos === -1 || !colsNode) return false;
+          if (
+            indexA < 0 ||
+            indexB < 0 ||
+            indexA >= colsNode.childCount ||
+            indexB >= colsNode.childCount ||
+            indexA === indexB
+          ) {
+            return false;
+          }
+
+          if (dispatch) {
+            const reordered: PMNode[] = [];
+            for (let i = 0; i < colsNode.childCount; i++) {
+              reordered.push(colsNode.child(i));
+            }
+            const temp = reordered[indexA];
+            reordered[indexA] = reordered[indexB];
+            reordered[indexB] = temp;
+
+            const updatedCols = colsType.create(colsNode.attrs, reordered);
+            tr.replaceWith(colsPos, colsPos + colsNode.nodeSize, updatedCols);
+
+            // Ubicar cursor al inicio de la columna destino (indexB)
+            try {
+              let offsetInCols = 1;
+              for (let i = 0; i < indexB; i++) {
+                offsetInCols += reordered[i].nodeSize;
+              }
+              const targetSelPos = Math.min(
+                colsPos + offsetInCols + 1,
+                tr.doc.content.size,
+              );
+              tr.setSelection(TextSelection.near(tr.doc.resolve(targetSelPos)));
+            } catch {
+              // fallback seguro
+            }
+
+            dispatch(tr.scrollIntoView());
+          }
+
+          return true;
+        },
+
+      moveEditorialColumn:
+        (fromIndex: number, direction: "left" | "right", targetPos?: number) =>
+        ({ commands }) => {
+          const toIndex = direction === "left" ? fromIndex - 1 : fromIndex + 1;
+          if (toIndex < 0) return false;
+          return commands.swapEditorialColumns(fromIndex, toIndex, targetPos);
         },
     };
   },

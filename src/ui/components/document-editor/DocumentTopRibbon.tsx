@@ -34,6 +34,7 @@ import {
   RemoveFormatting,
   FileText,
   Sparkles,
+  MoreHorizontal,
 } from "lucide-react";
 import type { DocumentFeatures } from "./types/editor-api";
 import { isValidLinkHref } from "./types/document-schema";
@@ -72,6 +73,7 @@ export function DocumentTopRibbon({
   const [linkText, setLinkText] = useState("");
   const [linkError, setLinkError] = useState<string | null>(null);
   const [showColumnsPopover, setShowColumnsPopover] = useState(false);
+  const [showMobileExtraTools, setShowMobileExtraTools] = useState(false);
 
   const colorPickerRef = useRef<HTMLDivElement>(null);
   const highlightPickerRef = useRef<HTMLDivElement>(null);
@@ -91,48 +93,34 @@ export function DocumentTopRibbon({
     editor?.commands.clearFormatPreview();
   }, [editor]);
 
-  // Cerrar pickers al hacer clic fuera
+  // Cerrar pickers al hacer clic o toque fuera (mouse + touch)
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (
-        colorPickerRef.current &&
-        !colorPickerRef.current.contains(event.target as Node)
-      ) {
+    function handleClickOutside(event: Event) {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (colorPickerRef.current && !colorPickerRef.current.contains(target)) {
         setShowColorPicker(false);
       }
-      if (
-        highlightPickerRef.current &&
-        !highlightPickerRef.current.contains(event.target as Node)
-      ) {
+      if (highlightPickerRef.current && !highlightPickerRef.current.contains(target)) {
         setShowHighlightPicker(false);
       }
-      if (
-        lineHeightPickerRef.current &&
-        !lineHeightPickerRef.current.contains(event.target as Node)
-      ) {
+      if (lineHeightPickerRef.current && !lineHeightPickerRef.current.contains(target)) {
         setShowLineHeightPicker(false);
       }
-      if (
-        spacingPickerRef.current &&
-        !spacingPickerRef.current.contains(event.target as Node)
-      ) {
+      if (spacingPickerRef.current && !spacingPickerRef.current.contains(target)) {
         setShowSpacingPicker(false);
       }
-      if (
-        linkPopoverRef.current &&
-        !linkPopoverRef.current.contains(event.target as Node)
-      ) {
+      if (linkPopoverRef.current && !linkPopoverRef.current.contains(target)) {
         setShowLinkPopover(false);
       }
-      if (
-        columnsPopoverRef.current &&
-        !columnsPopoverRef.current.contains(event.target as Node)
-      ) {
+      if (columnsPopoverRef.current && !columnsPopoverRef.current.contains(target)) {
         setShowColumnsPopover(false);
       }
     }
+    document.addEventListener("pointerdown", handleClickOutside);
     document.addEventListener("mousedown", handleClickOutside);
     return () => {
+      document.removeEventListener("pointerdown", handleClickOutside);
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, []);
@@ -258,19 +246,19 @@ export function DocumentTopRibbon({
 
   const renderLinkPopover = () => (
     <div
-      className="absolute top-full left-0 mt-1 p-3 bg-popover text-popover-foreground rounded-lg shadow-xl border border-border z-50 w-72"
+      className="absolute top-full right-0 sm:left-0 sm:right-auto mt-1 p-3 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-50 w-72 max-w-[calc(100vw-24px)]"
       role="dialog"
       aria-label="Configuración de enlace"
     >
       <form onSubmit={handleApplyLink} className="space-y-2">
-        <div className="text-xs font-semibold text-foreground">Enlace editorial</div>
+        <div className="text-xs font-semibold text-[var(--foreground)]">Enlace editorial</div>
         {editor.state.selection.empty && !editor.isActive("link") && (
           <input
             type="text"
             value={linkText}
             onChange={(e) => setLinkText(e.target.value)}
             placeholder="Texto para mostrar (opcional)"
-            className="w-full px-2.5 py-1.5 text-xs rounded border border-input bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+            className="w-full px-2.5 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-primary"
           />
         )}
         <input
@@ -281,20 +269,20 @@ export function DocumentTopRibbon({
             if (linkError) setLinkError(null);
           }}
           placeholder="https://ejemplo.com o /ruta"
-          className={`w-full px-2.5 py-1.5 text-xs rounded border bg-background focus:outline-none focus:ring-2 ${
-            linkError ? "border-destructive focus:ring-destructive" : "border-input focus:ring-ring"
+          className={`w-full px-2.5 py-1.5 text-xs rounded border bg-[var(--surface-secondary)] text-[var(--foreground)] focus:outline-none focus:ring-2 ${
+            linkError ? "border-[var(--danger)] focus:ring-[var(--danger)]" : "border-[var(--border)] focus:ring-primary"
           }`}
           autoFocus
         />
         {linkError && (
-          <p className="text-[11px] text-destructive font-medium">{linkError}</p>
+          <p className="text-[11px] text-[var(--danger)] font-medium">{linkError}</p>
         )}
         <div className="flex items-center justify-between gap-2 pt-1">
           {editor.isActive("link") ? (
             <button
               type="button"
               onClick={handleRemoveLink}
-              className="px-2 py-1 text-xs text-destructive hover:bg-destructive/10 rounded flex items-center gap-1"
+              className="px-2 py-1 text-xs text-[var(--danger)] hover:bg-[var(--danger)]/10 rounded flex items-center gap-1 cursor-pointer"
               title="Eliminar enlace"
             >
               <Unlink className="w-3.5 h-3.5" />
@@ -307,13 +295,13 @@ export function DocumentTopRibbon({
             <button
               type="button"
               onClick={() => setShowLinkPopover(false)}
-              className="px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted rounded"
+              className="px-2.5 py-1 text-xs text-[var(--muted)] hover:bg-[var(--surface-secondary)] rounded cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
-              className="px-2.5 py-1 text-xs bg-primary text-primary-foreground font-medium rounded hover:bg-primary/90"
+              className="px-2.5 py-1 text-xs bg-primary text-white font-medium rounded hover:bg-primary/90 cursor-pointer"
             >
               Aplicar
             </button>
@@ -325,7 +313,7 @@ export function DocumentTopRibbon({
 
   const renderColumnsPopover = () => (
     <div
-      className="absolute top-full left-0 mt-1.5 z-50 w-72 rounded-xl bg-popover text-popover-foreground border border-border shadow-xl p-2.5 animate-in fade-in-0 zoom-in-95"
+      className="absolute top-full right-0 sm:left-0 sm:right-auto mt-1.5 z-50 w-72 max-w-[calc(100vw-24px)] rounded-xl bg-[var(--overlay)] text-[var(--overlay-foreground)] border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 shadow-2xl p-2.5"
       role="menu"
       aria-label="Opciones de columnas editoriales"
     >
@@ -455,8 +443,8 @@ export function DocumentTopRibbon({
   const currentFirstLineIndent = (activeBlockAttrs?.firstLineIndent as string) || "";
 
   const buttonBase =
-    "p-1.5 rounded-md text-foreground hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-ring shrink-0";
-  const buttonActive = "bg-primary/15 text-primary font-semibold hover:bg-primary/20 ring-1 ring-primary/20";
+    "inline-flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[30px] sm:min-h-[30px] p-1.5 rounded-md text-[var(--foreground)] hover:bg-[var(--surface-secondary)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0 cursor-pointer";
+  const buttonActive = "bg-primary/15 text-primary font-semibold hover:bg-primary/20 ring-1 ring-primary/25";
 
   // Estadísticas reactivas para pestaña Revisar
   const editorHTML = editor.getHTML();
@@ -467,19 +455,19 @@ export function DocumentTopRibbon({
 
   return (
     <div
-      className={`document-top-ribbon border-b border-border bg-card/95 backdrop-blur-md sticky top-0 z-40 select-none shadow-xs ${className}`}
+      className={`document-top-ribbon border-b border-[var(--border)] bg-[var(--overlay)] sticky top-0 z-40 select-none shadow-xs ${className}`}
     >
       {/* 1. Barra Superior de Pestañas (Estilo Microsoft Word / Google Docs) */}
-      <div className="flex items-center justify-between border-b border-border/70 px-3 pt-1.5 bg-muted/20">
-        <div className="flex items-center gap-1">
+      <div className="flex items-center justify-between border-b border-[var(--border)] px-2 sm:px-3 pt-1.5 bg-[var(--surface-secondary)]/70">
+        <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
           {/* Identificador / Insignia editorial */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-foreground/80 tracking-wide select-none border-r border-border/70 pr-3 mr-1">
+          <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-semibold text-[var(--foreground)]/80 tracking-wide select-none border-r border-[var(--border)] pr-2.5 mr-1 shrink-0">
             <FileText className="w-3.5 h-3.5 text-primary" />
             <span className="hidden sm:inline">DocumentEditor</span>
           </div>
 
           {/* Selector de Pestañas */}
-          <div className="flex items-center gap-0.5 -mb-[1px]" role="tablist" aria-label="Pestañas de herramientas">
+          <div className="flex items-center gap-0.5 -mb-[1px] shrink-0" role="tablist" aria-label="Pestañas de herramientas">
             {(
               [
                 { id: "inicio", label: "Inicio" },
@@ -501,10 +489,10 @@ export function DocumentTopRibbon({
                     closeAllPopovers();
                     setActiveTab(tab.id);
                   }}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-t-md transition-all border-t border-x ${
+                  className={`min-h-[34px] sm:min-h-[30px] px-2.5 sm:px-3 py-1.5 text-xs font-medium rounded-t-md transition-all border-t border-x cursor-pointer whitespace-nowrap ${
                     isActive
-                      ? "bg-background text-foreground border-border font-semibold shadow-xs"
-                      : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                      ? "bg-[var(--overlay)] text-[var(--foreground)] border-[var(--border)] font-semibold shadow-xs"
+                      : "border-transparent text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--overlay)]/50"
                   }`}
                 >
                   {tab.label}
@@ -515,7 +503,7 @@ export function DocumentTopRibbon({
         </div>
 
         {/* Indicador de Modo Editorial en el extremo derecho */}
-        <div className="hidden md:flex items-center gap-2 text-xs text-muted-foreground/80 pr-2">
+        <div className="hidden lg:flex items-center gap-2 text-xs text-[var(--muted)] pr-2 shrink-0">
           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-[11px] font-medium border border-primary/20">
             <Sparkles className="w-3 h-3" />
             Lienzo Editorial Continuo
@@ -523,9 +511,9 @@ export function DocumentTopRibbon({
         </div>
       </div>
 
-      {/* 2. Franja de Comandos y Herramientas (Command Strip) */}
+      {/* 2. Franja de Comandos y Herramientas (Command Strip adaptable sin desbordamiento) */}
       <div
-        className="flex items-center gap-1 px-3 py-1.5 bg-background overflow-visible text-sm min-h-[44px] flex-wrap sm:flex-nowrap"
+        className="flex flex-wrap items-center gap-1 px-2 sm:px-3 py-1.5 bg-[var(--overlay)] overflow-visible text-sm min-h-[44px]"
         role="toolbar"
         aria-label="Herramientas del documento"
       >
@@ -733,11 +721,25 @@ export function DocumentTopRibbon({
             </div>
 
             {(features.textColor || features.textHighlight) && (
-              <div className="h-5 w-[1px] bg-border mx-1 shrink-0" aria-hidden="true" />
+              <div className="h-5 w-[1px] bg-[var(--border)] mx-1 shrink-0 hidden sm:block" aria-hidden="true" />
             )}
 
-            {/* 4. Grupo Colores (Color de Texto y Resaltado) */}
-            <div className="flex items-center gap-0.5">
+            {/* Botón compacto "Más formato" exclusivo en móvil para mantener el ribbon breve */}
+            <button
+              type="button"
+              data-testid="ribbon-mobile-more-toggle"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setShowMobileExtraTools((prev) => !prev)}
+              aria-expanded={showMobileExtraTools}
+              aria-label={showMobileExtraTools ? "Ocultar más formato" : "Más opciones de formato"}
+              className={`sm:hidden ${buttonBase} ${showMobileExtraTools ? buttonActive : ""}`}
+              title="Más opciones de formato"
+            >
+              <MoreHorizontal className="w-4 h-4" />
+            </button>
+
+            {/* 4. Grupo Colores (Color de Texto y Resaltado) — colapsable en móvil */}
+            <div className={`${showMobileExtraTools ? "flex" : "hidden sm:flex"} items-center gap-0.5`}>
               {features.textColor && (
                 <div className="relative" ref={colorPickerRef}>
                   <button
@@ -759,7 +761,7 @@ export function DocumentTopRibbon({
 
                   {showColorPicker && (
                     <div
-                      className="absolute top-full left-0 mt-1 p-2 bg-popover text-popover-foreground rounded-lg shadow-xl border border-border z-50 grid grid-cols-4 gap-1.5 w-44"
+                      className="absolute top-full left-0 mt-1 p-2 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-50 grid grid-cols-4 gap-1.5 w-44 max-w-[calc(100vw-24px)]"
                       role="dialog"
                       aria-label="Paleta de colores de texto"
                     >
@@ -820,7 +822,7 @@ export function DocumentTopRibbon({
 
                   {showHighlightPicker && (
                     <div
-                      className="absolute top-full left-0 mt-1 p-2 bg-popover text-popover-foreground rounded-lg shadow-xl border border-border z-50 grid grid-cols-3 gap-1.5 w-36"
+                      className="absolute top-full left-0 mt-1 p-2 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-50 grid grid-cols-3 gap-1.5 w-36 max-w-[calc(100vw-24px)]"
                       role="dialog"
                       aria-label="Paleta de resaltado"
                     >
@@ -868,12 +870,12 @@ export function DocumentTopRibbon({
             </div>
 
             {features.textAlign !== false && (
-              <div className="h-5 w-[1px] bg-border mx-1 shrink-0" aria-hidden="true" />
+              <div className="h-5 w-[1px] bg-[var(--border)] mx-1 shrink-0 hidden sm:block" aria-hidden="true" />
             )}
 
-            {/* 5. Grupo Alineación */}
+            {/* 5. Grupo Alineación — colapsable en móvil */}
             {features.textAlign !== false && (
-              <div className="flex items-center gap-0.5">
+              <div className={`${showMobileExtraTools ? "flex" : "hidden sm:flex"} items-center gap-0.5`}>
                 <button
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
@@ -973,15 +975,15 @@ export function DocumentTopRibbon({
               features.paragraphSpacing ||
               features.indent ||
               features.firstLineIndent) && (
-              <div className="h-5 w-[1px] bg-border mx-1 shrink-0" aria-hidden="true" />
+              <div className="h-5 w-[1px] bg-[var(--border)] mx-1 shrink-0 hidden sm:block" aria-hidden="true" />
             )}
 
-            {/* 6. Grupo Tipografía y Formato de Párrafo */}
+            {/* 6. Grupo Tipografía y Formato de Párrafo — colapsable en móvil */}
             {(features.lineHeight ||
               features.paragraphSpacing ||
               features.indent ||
               features.firstLineIndent) && (
-              <div className="flex items-center gap-0.5">
+              <div className={`${showMobileExtraTools ? "flex" : "hidden sm:flex"} items-center gap-0.5`}>
                 {features.lineHeight && (
                   <div className="relative" ref={lineHeightPickerRef}>
                     <button
@@ -1003,7 +1005,7 @@ export function DocumentTopRibbon({
 
                     {showLineHeightPicker && (
                       <div
-                        className="absolute top-full left-0 mt-1 p-1 bg-popover text-popover-foreground rounded-lg shadow-xl border border-border z-50 flex flex-col gap-0.5 min-w-[140px]"
+                        className="absolute top-full left-0 mt-1 p-1 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-50 flex flex-col gap-0.5 min-w-[140px]"
                         role="dialog"
                         aria-label="Opciones de interlineado"
                       >
@@ -1099,7 +1101,7 @@ export function DocumentTopRibbon({
 
                     {showSpacingPicker && (
                       <div
-                        className="absolute top-full left-0 sm:left-auto sm:right-0 md:left-0 mt-1 p-2.5 bg-popover text-popover-foreground rounded-lg shadow-xl border border-border z-50 flex flex-col gap-2.5 w-56 max-w-[calc(100vw-2rem)]"
+                        className="absolute top-full left-0 sm:left-auto sm:right-0 md:left-0 mt-1 p-2.5 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-50 flex flex-col gap-2.5 w-56 max-w-[calc(100vw-24px)]"
                         role="dialog"
                         aria-label="Opciones de espaciado"
                       >
@@ -1131,7 +1133,7 @@ export function DocumentTopRibbon({
                                 }}
                                 className={`px-1.5 py-0.5 text-xs rounded border text-center font-medium ${
                                   currentSpaceBefore === val || (!currentSpaceBefore && val === "0px")
-                                    ? "bg-primary text-primary-foreground border-primary"
+                                    ? "bg-primary text-white border-primary"
                                     : "border-input hover:bg-muted"
                                 }`}
                               >
@@ -1175,7 +1177,7 @@ export function DocumentTopRibbon({
                                 }}
                                 className={`px-1.5 py-0.5 text-xs rounded border text-center font-medium ${
                                   currentSpaceAfter === val || (!currentSpaceAfter && val === "0px")
-                                    ? "bg-primary text-primary-foreground border-primary"
+                                    ? "bg-primary text-white border-primary"
                                     : "border-input hover:bg-muted"
                                 }`}
                               >
@@ -1483,7 +1485,7 @@ export function DocumentTopRibbon({
 
         {/* PESTAÑA: INSERTAR (Enfoque en Elementos Multimedia y Estructura) */}
         {activeTab === "insertar" && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {features.images && (
               <button
                 type="button"
@@ -1626,7 +1628,7 @@ export function DocumentTopRibbon({
                   }}
                   className={`px-2 py-1 text-xs font-semibold rounded border ${
                     editor.isActive("heading", { level: lvl })
-                      ? "bg-primary text-primary-foreground border-primary"
+                      ? "bg-primary text-white border-primary"
                       : "border-border text-foreground hover:bg-muted"
                   }`}
                   title={`Título ${lvl}`}
@@ -1640,7 +1642,7 @@ export function DocumentTopRibbon({
 
         {/* PESTAÑA: DISPOSICIÓN (Ritmo Tipográfico, Márgenes y Sangría) */}
         {activeTab === "disposicion" && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider mr-1">
               Ritmo:
             </span>
@@ -1671,7 +1673,7 @@ export function DocumentTopRibbon({
                     }}
                     className={`px-2 py-0.5 text-xs rounded font-medium ${
                       currentLineHeight === val
-                        ? "bg-primary text-primary-foreground font-semibold"
+                        ? "bg-primary text-white font-semibold"
                         : "hover:bg-muted text-foreground"
                     }`}
                   >
@@ -1707,7 +1709,7 @@ export function DocumentTopRibbon({
                     }}
                     className={`px-2 py-0.5 text-xs rounded font-medium ${
                       currentSpaceAfter === val
-                        ? "bg-primary text-primary-foreground font-semibold"
+                        ? "bg-primary text-white font-semibold"
                         : "hover:bg-muted text-foreground"
                     }`}
                   >
@@ -1806,7 +1808,7 @@ export function DocumentTopRibbon({
 
         {/* PESTAÑA: REVISAR (Métricas, Estadísticas y Limpieza) */}
         {activeTab === "revisar" && (
-          <div className="flex items-center justify-between w-full">
+          <div className="flex flex-wrap items-center justify-between gap-2 w-full">
             <div className="flex items-center gap-4 text-xs">
               <span className="font-semibold text-foreground">
                 {wordCount} <span className="font-normal text-muted-foreground">palabras</span>

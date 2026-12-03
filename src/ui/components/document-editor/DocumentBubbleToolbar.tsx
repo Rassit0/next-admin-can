@@ -64,30 +64,25 @@ export function DocumentBubbleToolbar({
   const linkPopoverRef = useRef<HTMLDivElement>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
-  // Cerrar pickers al hacer clic fuera
+  // Cerrar pickers al hacer clic o toque fuera (mouse + touch)
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (
-        colorPickerRef.current &&
-        !colorPickerRef.current.contains(event.target as Node)
-      ) {
+    function handleClickOutside(event: Event) {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (colorPickerRef.current && !colorPickerRef.current.contains(target)) {
         setShowColorPicker(false);
       }
-      if (
-        highlightPickerRef.current &&
-        !highlightPickerRef.current.contains(event.target as Node)
-      ) {
+      if (highlightPickerRef.current && !highlightPickerRef.current.contains(target)) {
         setShowHighlightPicker(false);
       }
-      if (
-        linkPopoverRef.current &&
-        !linkPopoverRef.current.contains(event.target as Node)
-      ) {
+      if (linkPopoverRef.current && !linkPopoverRef.current.contains(target)) {
         setShowLinkPopover(false);
       }
     }
+    document.addEventListener("pointerdown", handleClickOutside);
     document.addEventListener("mousedown", handleClickOutside);
     return () => {
+      document.removeEventListener("pointerdown", handleClickOutside);
       document.removeEventListener("mousedown", handleClickOutside);
     };
   }, []);
@@ -129,9 +124,14 @@ export function DocumentBubbleToolbar({
       });
     };
 
-    // 1. Escuchar eventos de scroll en fase de captura en window (captura eventos de cualquier contenedor con scroll, ej. document-workbench)
+    // 1. Escuchar scroll, resize y visualViewport (teclado virtual en móvil/tablet)
     window.addEventListener("scroll", scheduleUpdate, { capture: true, passive: true });
     window.addEventListener("resize", scheduleUpdate, { passive: true });
+    const vv = typeof window !== "undefined" ? window.visualViewport : null;
+    if (vv) {
+      vv.addEventListener("resize", scheduleUpdate);
+      vv.addEventListener("scroll", scheduleUpdate);
+    }
 
     // 2. Escuchar scroll y resize directamente en todos los ancestros con overflow detectados por Floating UI
     let overflowAncestors: ReturnType<typeof getOverflowAncestors> = [];
@@ -180,6 +180,10 @@ export function DocumentBubbleToolbar({
       }
       window.removeEventListener("scroll", scheduleUpdate, { capture: true });
       window.removeEventListener("resize", scheduleUpdate);
+      if (vv) {
+        vv.removeEventListener("resize", scheduleUpdate);
+        vv.removeEventListener("scroll", scheduleUpdate);
+      }
       overflowAncestors.forEach((ancestor) => {
         ancestor.removeEventListener("scroll", scheduleUpdate);
         ancestor.removeEventListener("resize", scheduleUpdate);
@@ -217,7 +221,7 @@ export function DocumentBubbleToolbar({
     editor.on("selectionUpdate", handleSelection);
     return () => {
       editor.off("selectionUpdate", handleSelection);
-      editor.commands.clearFormatPreview();
+      editor.commands.clearFormatPreview?.();
     };
   }, [editor]);
 
@@ -319,7 +323,7 @@ export function DocumentBubbleToolbar({
   );
 
   const buttonBase =
-    "p-1.5 rounded-md text-foreground hover:bg-muted transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-1 focus-visible:ring-ring";
+    "inline-flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[28px] sm:min-h-[28px] p-1.5 rounded-md text-[var(--foreground)] hover:bg-[var(--surface-secondary)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer";
   const buttonActive = "bg-primary/15 text-primary font-semibold hover:bg-primary/20";
 
   const isEditorActive = Boolean(editor && !editor.isDestroyed);
@@ -337,9 +341,9 @@ export function DocumentBubbleToolbar({
         }
         e.stopPropagation();
       }}
-      className={`z-50 flex flex-col gap-1 rounded-xl border border-border bg-popover/95 p-1 text-popover-foreground shadow-xl backdrop-blur supports-[backdrop-filter]:bg-popover/85 select-none ${className}`.trim()}
+      className={`z-50 flex flex-col gap-1 rounded-xl border border-[var(--border)] bg-[var(--overlay)] p-1 text-[var(--overlay-foreground)] shadow-2xl ring-1 ring-black/10 [.dark_&]:ring-white/10 max-w-[calc(100vw-16px)] select-none ${className}`.trim()}
     >
-      <div className="flex items-center gap-0.5">
+      <div className="flex flex-wrap items-center justify-center gap-0.5">
         {/* Negrita */}
         {features.bold && (
           <button
@@ -480,7 +484,7 @@ export function DocumentBubbleToolbar({
 
             {showColorPicker && (
               <div
-                className="absolute top-full left-0 mt-1 p-2 bg-popover text-popover-foreground rounded-lg shadow-lg border border-border z-50 grid grid-cols-4 gap-1.5 w-44"
+                className="absolute top-full left-0 mt-1 p-2 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-50 grid grid-cols-4 gap-1.5 w-44 max-w-[calc(100vw-16px)]"
                 role="dialog"
                 aria-label="Paleta de colores de texto"
               >
@@ -551,7 +555,7 @@ export function DocumentBubbleToolbar({
 
             {showHighlightPicker && (
               <div
-                className="absolute top-full left-0 mt-1 p-2 bg-popover text-popover-foreground rounded-lg shadow-lg border border-border z-50 grid grid-cols-4 gap-1.5 w-44"
+                className="absolute top-full left-0 mt-1 p-2 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-50 grid grid-cols-4 gap-1.5 w-44 max-w-[calc(100vw-16px)]"
                 role="dialog"
                 aria-label="Paleta de resaltado"
               >
@@ -654,12 +658,12 @@ export function DocumentBubbleToolbar({
 
             {showLinkPopover && (
               <div
-                className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 p-3 bg-popover text-popover-foreground rounded-lg shadow-xl border border-border z-50 w-72"
+                className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 p-3 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-50 w-72 max-w-[calc(100vw-24px)]"
                 role="dialog"
                 aria-label="Configuración de enlace"
               >
                 <form onSubmit={handleApplyLink} className="space-y-2">
-                  <div className="text-xs font-semibold text-foreground">Enlace editorial</div>
+                  <div className="text-xs font-semibold text-[var(--foreground)]">Enlace editorial</div>
                   <input
                     type="text"
                     data-testid="bubble-link-input"
@@ -669,13 +673,13 @@ export function DocumentBubbleToolbar({
                       if (linkError) setLinkError(null);
                     }}
                     placeholder="https://ejemplo.com o /ruta"
-                    className={`w-full px-2.5 py-1.5 text-xs rounded border bg-background focus:outline-none focus:ring-2 text-foreground ${
-                      linkError ? "border-destructive focus:ring-destructive" : "border-input focus:ring-ring"
+                    className={`w-full px-2.5 py-1.5 text-xs rounded border bg-[var(--surface-secondary)] focus:outline-none focus:ring-2 text-[var(--foreground)] ${
+                      linkError ? "border-[var(--danger)] focus:ring-[var(--danger)]" : "border-[var(--border)] focus:ring-primary"
                     }`}
                     autoFocus
                   />
                   {linkError && (
-                    <p className="text-[11px] text-destructive font-medium">{linkError}</p>
+                    <p className="text-[11px] text-[var(--danger)] font-medium">{linkError}</p>
                   )}
                   <div className="flex items-center justify-between gap-2 pt-1">
                     {editor?.isActive("link") ? (
@@ -683,7 +687,7 @@ export function DocumentBubbleToolbar({
                         type="button"
                         data-testid="bubble-btn-remove-link"
                         onClick={handleRemoveLink}
-                        className="px-2 py-1 text-xs text-destructive hover:bg-destructive/10 rounded flex items-center gap-1"
+                        className="px-2 py-1 text-xs text-[var(--danger)] hover:bg-[var(--danger)]/10 rounded flex items-center gap-1 cursor-pointer"
                         title="Eliminar enlace"
                       >
                         <Unlink className="w-3.5 h-3.5" />
@@ -694,14 +698,14 @@ export function DocumentBubbleToolbar({
                       <button
                         type="button"
                         onClick={() => setShowLinkPopover(false)}
-                        className="px-2.5 py-1 text-xs text-muted-foreground hover:bg-muted rounded"
+                        className="px-2.5 py-1 text-xs text-[var(--muted)] hover:bg-[var(--surface-secondary)] rounded cursor-pointer"
                       >
                         Cancelar
                       </button>
                       <button
                         type="submit"
                         data-testid="bubble-btn-apply-link"
-                        className="px-2.5 py-1 text-xs bg-primary text-primary-foreground font-medium rounded hover:bg-primary/90"
+                        className="px-2.5 py-1 text-xs bg-primary text-white font-medium rounded hover:bg-primary/90 cursor-pointer"
                       >
                         Aplicar
                       </button>
