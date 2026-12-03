@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo, useEffect } from "react";
 import { NodeViewWrapper } from "@tiptap/react";
 import type { ReactNodeViewProps } from "@tiptap/react";
 import {
@@ -16,6 +16,7 @@ import {
   ArrowDown,
   MessageSquare,
   Info,
+  RefreshCw,
 } from "lucide-react";
 import {
   detectVideoProviderFromUrl,
@@ -64,6 +65,8 @@ export function EditorialVideoView({
 
   const [iframeLoadedKey, setIframeLoadedKey] = useState<string | null>(null);
   const [iframeErrorKey, setIframeErrorKey] = useState<string | null>(null);
+  const [iframeTimedOutKey, setIframeTimedOutKey] = useState<string | null>(null);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   const currentPos = typeof getPos === "function" ? getPos() : undefined;
   const moveBounds = getBlockMoveBounds(editor, currentPos);
@@ -89,9 +92,27 @@ export function EditorialVideoView({
     [urlDraft],
   );
 
-  const iframeKey = embedUrl ?? "";
+  const iframeKey = embedUrl ? `${embedUrl}#${retryNonce}` : "";
   const isIframeLoaded = Boolean(iframeKey) && iframeLoadedKey === iframeKey;
   const hasIframeError = Boolean(iframeKey) && iframeErrorKey === iframeKey;
+  const isIframeTimedOut = Boolean(iframeKey) && iframeTimedOutKey === iframeKey;
+
+  useEffect(() => {
+    if (!iframeKey || isIframeLoaded || hasIframeError || isIframeTimedOut) {
+      return;
+    }
+    const timeoutId = window.setTimeout(() => {
+      setIframeTimedOutKey(iframeKey);
+    }, 8000);
+    return () => window.clearTimeout(timeoutId);
+  }, [iframeKey, isIframeLoaded, hasIframeError, isIframeTimedOut]);
+
+  const handleRetryEmbed = useCallback(() => {
+    setIframeTimedOutKey(null);
+    setIframeErrorKey(null);
+    setIframeLoadedKey(null);
+    setRetryNonce((prev) => prev + 1);
+  }, []);
 
   const handleMove = useCallback(
     (direction: "up" | "down") => {
@@ -357,7 +378,7 @@ export function EditorialVideoView({
         <div className={presentation.frameWrapperClassName}>
           {resolvedVideo && embedUrl && !hasIframeError ? (
             <>
-              {!isIframeLoaded && (
+              {!isIframeLoaded && !isIframeTimedOut && (
                 <div
                   data-testid="video-loading-state"
                   className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-zinc-950/90 text-zinc-300 z-10 pointer-events-none"
@@ -366,6 +387,54 @@ export function EditorialVideoView({
                   <span className="text-xs font-medium">
                     Cargando vista previa de {providerLabel}...
                   </span>
+                </div>
+              )}
+              {!isIframeLoaded && isIframeTimedOut && (
+                <div
+                  data-testid="video-timeout-fallback"
+                  className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-5 text-center bg-zinc-950/95 text-zinc-200 z-10"
+                >
+                  <AlertCircle className="w-7 h-7 text-amber-400" />
+                  <div className="space-y-1 max-w-sm">
+                    <p className="text-xs sm:text-sm font-semibold">
+                      La vista previa de {providerLabel} tardó demasiado en responder
+                    </p>
+                    <p className="text-[11px] text-zinc-400">
+                      El reproductor pudo haber sido bloqueado por la red, el navegador o la plataforma original.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="video-retry-embed-btn"
+                      onClick={handleRetryEmbed}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Reintentar</span>
+                    </button>
+                    {isEditable && (
+                      <button
+                        type="button"
+                        onClick={handleOpenUrlEditor}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-primary text-white hover:bg-primary/90 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        <span>Cambiar enlace</span>
+                      </button>
+                    )}
+                    {canonicalUrl && (
+                      <a
+                        href={canonicalUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-white/10 text-white hover:bg-white/20"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Abrir en {providerLabel}</span>
+                      </a>
+                    )}
+                  </div>
                 </div>
               )}
               <iframe

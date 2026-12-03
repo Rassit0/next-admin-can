@@ -81,12 +81,24 @@ function extractYouTubeIdAndIsShort(
     };
   }
 
-  if (segments[0] === "watch" || parsed.searchParams.has("v")) {
-    const vParam = parsed.searchParams.get("v")?.trim();
+  const normalizedFirstSeg = segments[0]?.toLowerCase();
+  if (normalizedFirstSeg === "watch" || parsed.searchParams.has("v")) {
+    const distinctVValues = Array.from(
+      new Set(
+        parsed.searchParams
+          .getAll("v")
+          .map((value) => value.trim())
+          .filter(Boolean),
+      ),
+    );
+    if (distinctVValues.length > 1) {
+      return { videoId: null, isShort: false };
+    }
+    const vParam = distinctVValues[0];
     if (vParam && isValidYouTubeVideoId(vParam)) {
       return { videoId: vParam, isShort: false };
     }
-    if (segments[0] === "watch") {
+    if (normalizedFirstSeg === "watch") {
       return { videoId: null, isShort: false };
     }
   }

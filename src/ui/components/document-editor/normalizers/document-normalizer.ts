@@ -1495,7 +1495,9 @@ function processParsedHtmlElements(
         attribs.class?.includes("editorial-video"))
     ) {
       let linkHref = "";
-      let captionText: string | null = attribs["data-caption"] || null;
+      let captionText: string | null = attribs["data-caption"]
+        ? decodeBasicHtmlEntities(attribs["data-caption"])
+        : null;
 
       const findVideoMeta = (nodesToWalk: Array<ParsedHtmlElement | string>) => {
         for (const ch of nodesToWalk) {
@@ -1505,7 +1507,7 @@ function processParsedHtmlElements(
               !ch.attribs.class ||
               ch.attribs.class.includes("editorial-video__link")
             ) {
-              linkHref = ch.attribs.href;
+              linkHref = decodeBasicHtmlEntities(ch.attribs.href);
             }
           } else if (
             (ch.tagName === "p" || ch.tagName === "figcaption") &&
@@ -1513,7 +1515,8 @@ function processParsedHtmlElements(
               ch.tagName === "figcaption") &&
             !captionText
           ) {
-            captionText = extractTextFromParsedElement(ch).trim() || null;
+            captionText =
+              decodeBasicHtmlEntities(extractTextFromParsedElement(ch)).trim() || null;
           }
           if (ch.children.length > 0) {
             findVideoMeta(ch.children);
@@ -1533,10 +1536,14 @@ function processParsedHtmlElements(
               ? "youtube"
               : undefined;
 
+      const rawDataUrl = attribs["data-url"]
+        ? decodeBasicHtmlEntities(attribs["data-url"])
+        : undefined;
+
       const resolved = resolveEditorialVideoFromAttrs({
         provider: attribs["data-provider"] || classProvider,
         videoId: attribs["data-video-id"],
-        url: linkHref || attribs["data-url"],
+        url: linkHref || rawDataUrl,
         aspectRatio: attribs["data-aspect-ratio"] || classAspect,
       });
 
@@ -2062,6 +2069,16 @@ function parseParsedElementsToPhrasing(
   }
 
   return result.length > 0 ? result : [{ type: "text", text: "" }];
+}
+
+function decodeBasicHtmlEntities(input: string): string {
+  return input
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&#x27;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&amp;/gi, "&");
 }
 
 function extractTextFromParsedElement(

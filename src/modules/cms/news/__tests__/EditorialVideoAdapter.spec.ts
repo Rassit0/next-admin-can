@@ -249,3 +249,161 @@ describe("Fase 5.5.1 — Persistencia multiplataforma en document-news-adapter",
     expect(normalizedLegacy.nodes.map((n) => n.type)).toEqual(["heading", "paragraph"]);
   });
 });
+
+describe("Fase 5.5.2 — Edge cases multiplataforma, entidades en captions y regresión histórica", () => {
+  test("captions con comillas, &, tildes, Unicode y truncamiento a 300 chars sobreviven el ciclo completo con backend", () => {
+    const specialCaption = 'Resumen "CAN" & Selección — \'Campeón\' 2026 🏆 ñandú';
+    const longRawCaption = `${specialCaption} ${"X".repeat(320)}`;
+
+    const docJson: DocumentJSON = {
+      schemaVersion: 1,
+      schemaType: "gestion360/document",
+      doc: {
+        type: "doc",
+        content: [
+          {
+            type: "editorialVideo",
+            attrs: {
+              provider: "tiktok",
+              videoId: SAMPLE_TT_ID,
+              url: `https://www.tiktok.com/@scout2015/video/${SAMPLE_TT_ID}`,
+              caption: specialCaption,
+              aspectRatio: "9/16",
+            },
+          },
+          {
+            type: "editorialVideo",
+            attrs: {
+              provider: "facebook",
+              videoId: SAMPLE_FB_ID,
+              url: `https://www.facebook.com/facebook/videos/${SAMPLE_FB_ID}/`,
+              caption: longRawCaption,
+              aspectRatio: "16/9",
+            },
+          },
+          {
+            type: "editorialVideo",
+            attrs: {
+              provider: "instagram",
+              videoId: SAMPLE_IG_CODE,
+              url: `https://www.instagram.com/p/${SAMPLE_IG_CODE}/`,
+              caption: null,
+              aspectRatio: "4/5",
+            },
+          },
+        ],
+      },
+    };
+
+    const payload = documentEditorToNewsPayload({ json: docJson, html: "" });
+    const persisted = simulateBackendStructuredContentValidation(
+      payload.structuredContent as NormalizedStructuredContent,
+    );
+
+    expect(payload.derivedPlainText).toContain(specialCaption);
+    expect(payload.derivedPlainText).toContain("Ver video en Instagram");
+
+    const portalTree = normalizeDocumentSource({
+      title: "Especial",
+      structuredContent: persisted,
+      contentSchemaVersion: 1,
+    });
+
+    expect(portalTree.nodes).toHaveLength(3);
+    if (portalTree.nodes[0].type === "video") {
+      expect(portalTree.nodes[0].attrs.caption).toBe(specialCaption);
+    }
+    if (portalTree.nodes[1].type === "video") {
+      expect(portalTree.nodes[1].attrs.caption?.length).toBe(300);
+      expect(portalTree.nodes[1].attrs.caption?.startsWith(specialCaption)).toBe(true);
+    }
+  });
+
+  test("convivencia intacta entre videos multiplataforma y galerías/imágenes/citas en el mismo artículo", () => {
+    const mixedDoc: DocumentJSON = {
+      schemaVersion: 1,
+      schemaType: "gestion360/document",
+      doc: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Introducción" }],
+          },
+          {
+            type: "editorialVideo",
+            attrs: {
+              provider: "instagram",
+              videoId: SAMPLE_IG_CODE,
+              url: `https://www.instagram.com/p/${SAMPLE_IG_CODE}/`,
+              caption: "Reel oficial",
+              aspectRatio: "4/5",
+            },
+          },
+          {
+            type: "blockquote",
+            content: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "Declaración oficial" }],
+              },
+            ],
+          },
+          {
+            type: "documentImage",
+            attrs: {
+              assetId: "asset-img-1",
+              src: "https://images.unsplash.com/photo-1546519638-68e109498ffc?w=800",
+              alt: "Cancha",
+              caption: "Foto",
+              layout: "block-center",
+              textWrap: "below",
+              frameRatio: "auto",
+              radius: "md",
+            },
+          },
+          {
+            type: "editorialGallery",
+            attrs: {
+              layout: "grid",
+              columns: 2,
+              gap: "medium",
+              images: [
+                {
+                  id: "gal-1",
+                  assetId: "asset-gal-1",
+                  src: "https://images.unsplash.com/photo-1546519638-68e109498ffc?w=600",
+                  alt: "Gal 1",
+                },
+                {
+                  id: "gal-2",
+                  assetId: "asset-gal-2",
+                  src: "https://images.unsplash.com/photo-1519861531473-9200262188bf?w=600",
+                  alt: "Gal 2",
+                },
+              ],
+            },
+          },
+        ],
+      },
+    };
+
+    const payload = documentEditorToNewsPayload({ json: mixedDoc, html: "" });
+    const persisted = simulateBackendStructuredContentValidation(
+      payload.structuredContent as NormalizedStructuredContent,
+    );
+    const tree = normalizeDocumentSource({
+      title: "Mixto",
+      structuredContent: persisted,
+      contentSchemaVersion: 1,
+    });
+
+    expect(tree.nodes.map((n) => n.type)).toEqual([
+      "paragraph",
+      "video",
+      "quote",
+      "image",
+      "gallery",
+    ]);
+  });
+});

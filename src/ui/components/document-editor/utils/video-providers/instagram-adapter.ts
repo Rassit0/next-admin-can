@@ -26,6 +26,12 @@ const RESERVED_INSTAGRAM_SEGMENTS = new Set<string>([
   "share",
   "s",
   "audio",
+  "embed",
+  "embeds",
+  "login",
+  "signup",
+  "privacy",
+  "terms",
 ]);
 
 const ALLOWED_INSTAGRAM_HOSTS = new Set<string>([

@@ -715,9 +715,17 @@ function renderVideo(node: NormalizedVideoNode, customClassName: string) {
           {caption}
         </figcaption>
       )}
-      <div className="sr-only">
-        <a href={resolved.canonicalUrl} target="_blank" rel="noopener noreferrer">
-          Ver video en {resolved.providerLabel}
+      <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 px-2 text-[11px] sm:text-xs text-muted-foreground">
+        <span>¿Problemas para reproducir?</span>
+        <a
+          href={resolved.canonicalUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="renderer-video-external-link"
+          className="inline-flex items-center gap-1 font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-sm"
+        >
+          <span>Ver video en {resolved.providerLabel}</span>
+          <span aria-hidden="true">↗</span>
         </a>
       </div>
     </figure>

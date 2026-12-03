@@ -98,7 +98,15 @@ function parseAndValidateRawUrl(rawInput: unknown):
 
   const trimmed = rawInput.trim();
 
-  if (/[\u0000-\u001F\u007F]/.test(trimmed)) {
+  if (trimmed.includes("\\")) {
+    return {
+      ok: false,
+      code: "INVALID_URL",
+      error: "La URL ingresada contiene caracteres inválidos.",
+    };
+  }
+
+  if (/[\u0000-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/.test(trimmed)) {
     return {
       ok: false,
       code: "INVALID_URL",
@@ -163,6 +171,14 @@ function parseAndValidateRawUrl(rawInput: unknown):
       ok: false,
       code: "INVALID_URL",
       error: "La URL no puede incluir credenciales incrustadas.",
+    };
+  }
+
+  if (parsedUrl.port !== "") {
+    return {
+      ok: false,
+      code: "INVALID_URL",
+      error: "No se permiten puertos explícitos en el enlace del video.",
     };
   }
 

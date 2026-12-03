@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { Editor } from "@tiptap/core";
 import { createDocumentExtensions } from "../extensions";
@@ -418,5 +418,247 @@ describe("Fase 5.5.1 — Ribbon autodetección multiplataforma y DocumentRendere
     expect(iframes[1].getAttribute("src")).toContain("tiktok.com/player/v1/");
     expect(iframes[2].getAttribute("src")).toContain("instagram.com/p/");
     expect(iframes[3].getAttribute("src")).toContain("facebook.com/plugins/video.php");
+  });
+});
+
+describe("Fase 5.5.2 — Auditoría de seguridad, bordes de URL, timeout y resiliencia", () => {
+  test.each([
+    ["puerto explícito en YouTube", `https://www.youtube.com:8443/watch?v=${SAMPLE_YT_ID}`, "INVALID_URL"],
+    ["puerto explícito en Facebook", `https://www.facebook.com:3000/watch/?v=${SAMPLE_FB_ID}`, "INVALID_URL"],
+    ["backslash en URL", `https://www.youtube.com\\@evil.com/watch?v=${SAMPLE_YT_ID}`, "INVALID_URL"],
+    ["carácter zero-width U+200B", `https://www.youtube.com/watch?v=${SAMPLE_YT_ID}\u200B`, "INVALID_URL"],
+    ["carácter bidi U+202E", `\u202Ehttps://www.youtube.com/watch?v=${SAMPLE_YT_ID}`, "INVALID_URL"],
+    ["Instagram segmento reservado /reel/embed/", "https://www.instagram.com/reel/embed/", "INVALID_VIDEO_ID"],
+    ["Instagram segmento reservado /p/login/", "https://www.instagram.com/p/login/", "INVALID_VIDEO_ID"],
+    ["Instagram segmento reservado /p/privacy/", "https://www.instagram.com/p/privacy/", "INVALID_VIDEO_ID"],
+    ["YouTube parámetro v= duplicado y conflictivo", `https://www.youtube.com/watch?v=${SAMPLE_YT_ID}&v=${SECOND_YT_ID}`, "INVALID_VIDEO_ID"],
+    [
+      "Facebook plugin anidado recursivo",
+      `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(`https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(`https://www.facebook.com/facebook/videos/${SAMPLE_FB_ID}/`)}`)}`,
+      "INVALID_VIDEO_ID",
+    ],
+    [
+      "Facebook plugin con href javascript:",
+      `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent("javascript:alert(1)")}`,
+      "INVALID_VIDEO_ID",
+    ],
+  ])("bloquea vector anómalo: %s", (_label, badUrl, expectedCode) => {
+    const res = parseEditorialVideoUrl(badUrl);
+    expect(res.ok).toBe(false);
+    if (res.ok) return;
+    expect(res.code).toBe(expectedCode);
+  });
+
+  test("permite enlaces canónicos válidos con sufijo /embed/ y normaliza http:// -> https://", () => {
+    const igWithEmbed = parseEditorialVideoUrl(`https://www.instagram.com/p/${SAMPLE_IG_CODE}/embed/`);
+    expect(igWithEmbed.ok).toBe(true);
+    if (igWithEmbed.ok) {
+      expect(igWithEmbed.video.videoId).toBe(SAMPLE_IG_CODE);
+      expect(igWithEmbed.video.embedUrl).toBe(`https://www.instagram.com/p/${SAMPLE_IG_CODE}/embed/`);
+    }
+
+    const httpUrls = [
+      `http://www.youtube.com/watch?v=${SAMPLE_YT_ID}`,
+      `http://www.tiktok.com/@scout2015/video/${SAMPLE_TT_ID}`,
+      `http://www.instagram.com/reel/${SAMPLE_IG_CODE}/`,
+      `http://www.facebook.com/facebook/videos/${SAMPLE_FB_ID}/`,
+    ];
+
+    for (const rawUrl of httpUrls) {
+      const parsed = parseEditorialVideoUrl(rawUrl);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) continue;
+      expect(parsed.video.canonicalUrl.startsWith("https://")).toBe(true);
+      expect(parsed.video.embedUrl.startsWith("https://")).toBe(true);
+    }
+  });
+
+  test("aplica permisos mínimos sandbox/allow por proveedor y renderiza enlace visible de respaldo", () => {
+    const docJson: DocumentJSON = {
+      schemaVersion: 1,
+      schemaType: "gestion360/document",
+      doc: {
+        type: "doc",
+        content: [
+          {
+            type: "editorialVideo",
+            attrs: {
+              provider: "youtube",
+              videoId: SAMPLE_YT_ID,
+              url: `https://www.youtube.com/watch?v=${SAMPLE_YT_ID}`,
+              caption: 'Final & "Copa" \'2026\' <CAN>',
+              aspectRatio: "16/9",
+            },
+          },
+          {
+            type: "editorialVideo",
+            attrs: {
+              provider: "tiktok",
+              videoId: SAMPLE_TT_ID,
+              url: `https://www.tiktok.com/@scout2015/video/${SAMPLE_TT_ID}`,
+              caption: null,
+              aspectRatio: "9/16",
+            },
+          },
+          {
+            type: "editorialVideo",
+            attrs: {
+              provider: "facebook",
+              videoId: SAMPLE_FB_ID,
+              url: `https://www.facebook.com/facebook/videos/${SAMPLE_FB_ID}/`,
+              caption: null,
+              aspectRatio: "16/9",
+            },
+          },
+        ],
+      },
+    };
+
+    const { container } = render(<DocumentRenderer tree={normalizeDocumentSource(docJson)} />);
+    const iframes = Array.from(container.querySelectorAll("iframe"));
+    expect(iframes).toHaveLength(3);
+
+    // YouTube no necesita allow-popups-to-escape-sandbox
+    expect(iframes[0].getAttribute("sandbox")).not.toContain("allow-popups-to-escape-sandbox");
+    expect(iframes[0].getAttribute("allow") ?? "").not.toContain("autoplay");
+
+    // Facebook sin autoplay innecesario en allow, manteniendo sandbox funcional
+    expect(iframes[2].getAttribute("allow") ?? "").not.toContain("autoplay");
+    expect(iframes[2].getAttribute("sandbox")).toContain("allow-popups-to-escape-sandbox");
+
+    for (const frame of iframes) {
+      expect(frame.getAttribute("sandbox")).toContain("allow-scripts");
+      expect(frame.getAttribute("sandbox")).toContain("allow-same-origin");
+      expect(frame.getAttribute("referrerpolicy")).toBe("strict-origin-when-cross-origin");
+    }
+
+    // Enlace externo visible y accesible (crítico cuando TikTok devuelve video eliminado en negro)
+    const fallbackLinks = screen.getAllByTestId("renderer-video-external-link");
+    expect(fallbackLinks).toHaveLength(3);
+    expect(fallbackLinks[1]).toHaveAttribute(
+      "href",
+      `https://www.tiktok.com/@scout2015/video/${SAMPLE_TT_ID}`,
+    );
+    expect(fallbackLinks[1]).toHaveAttribute("target", "_blank");
+    expect(fallbackLinks[1]).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  test("document-normalizer decodifica entidades HTML en captions y enlaces de video sin doble desescape", () => {
+    const htmlWithSpecialCaption = serializeEditorialVideoToHtml({
+      provider: "tiktok",
+      videoId: SAMPLE_TT_ID,
+      url: `https://www.tiktok.com/@scout2015/video/${SAMPLE_TT_ID}`,
+      caption: 'Resumen & Final "CAN" \'2026\' <Oficial> ñandú',
+      aspectRatio: "9/16",
+    });
+
+    const normalized = normalizeDocumentSource(htmlWithSpecialCaption);
+    expect(normalized.nodes).toHaveLength(1);
+    expect(normalized.nodes[0].type).toBe("video");
+    if (normalized.nodes[0].type === "video") {
+      expect(normalized.nodes[0].attrs.caption).toBe(
+        'Resumen & Final "CAN" \'2026\' <Oficial> ñandú',
+      );
+    }
+  });
+
+  test("EditorialVideoView activa fallback de timeout cuando el iframe no carga y permite reintentar", async () => {
+    jest.useFakeTimers();
+    try {
+      render(
+        <DocumentEditor
+          profile="news"
+          defaultValue={{
+            schemaVersion: 1,
+            schemaType: "gestion360/document",
+            doc: {
+              type: "doc",
+              content: [
+                {
+                  type: "editorialVideo",
+                  attrs: {
+                    provider: "tiktok",
+                    videoId: SAMPLE_TT_ID,
+                    url: `https://www.tiktok.com/@scout2015/video/${SAMPLE_TT_ID}`,
+                    caption: "Prueba timeout",
+                    aspectRatio: "9/16",
+                  },
+                },
+              ],
+            },
+          }}
+        />,
+      );
+
+      expect(await screen.findByTestId("video-loading-state")).toBeInTheDocument();
+
+      act(() => {
+        jest.advanceTimersByTime(8100);
+      });
+
+      expect(await screen.findByTestId("video-timeout-fallback")).toBeInTheDocument();
+      const retryBtn = screen.getByTestId("video-retry-embed-btn");
+      fireEvent.click(retryBtn);
+
+      expect(await screen.findByTestId("video-loading-state")).toBeInTheDocument();
+
+      const iframe = document.querySelector("iframe");
+      expect(iframe).not.toBeNull();
+      if (iframe) {
+        fireEvent.load(iframe);
+      }
+
+      await waitFor(() => {
+        expect(screen.queryByTestId("video-loading-state")).not.toBeInTheDocument();
+        expect(screen.queryByTestId("video-timeout-fallback")).not.toBeInTheDocument();
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("ciclo completo de edición TipTap: insertar, editar enlace, reordenar, undo/redo y eliminar", () => {
+    const editor = new Editor({
+      extensions: createDocumentExtensions({ features: resolveDocumentProfile("news") }),
+      content: "<p>Párrafo superior</p><p>Párrafo inferior</p>",
+    });
+
+    editor.commands.insertEditorialVideo({
+      url: `https://www.youtube.com/watch?v=${SAMPLE_YT_ID}`,
+      caption: "Inicial",
+    });
+
+    expect(
+      (editor.getJSON().content ?? []).filter((n) => n.type === "editorialVideo"),
+    ).toHaveLength(1);
+
+    editor.commands.undo();
+    expect(
+      (editor.getJSON().content ?? []).filter((n) => n.type === "editorialVideo"),
+    ).toHaveLength(0);
+
+    editor.commands.redo();
+    expect(
+      (editor.getJSON().content ?? []).filter((n) => n.type === "editorialVideo"),
+    ).toHaveLength(1);
+
+    editor.commands.updateEditorialVideo({
+      url: `https://www.instagram.com/reel/${SAMPLE_IG_CODE}/`,
+      caption: "Editado IG & '2026'",
+    });
+
+    const updated = (editor.getJSON().content ?? []).find((n) => n.type === "editorialVideo");
+    expect(updated?.attrs).toMatchObject({
+      provider: "instagram",
+      videoId: SAMPLE_IG_CODE,
+      caption: "Editado IG & '2026'",
+    });
+
+    editor.commands.deleteEditorialVideo();
+    expect(
+      (editor.getJSON().content ?? []).filter((n) => n.type === "editorialVideo"),
+    ).toHaveLength(0);
+
+    editor.destroy();
   });
 });

@@ -22,7 +22,7 @@ const FACEBOOK_IFRAME_SECURITY: EditorialVideoIframeSecurityProps = {
   sandbox:
     "allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox",
   allow:
-    "autoplay; clipboard-write; encrypted-media; picture-in-picture; web-share",
+    "clipboard-write; encrypted-media; picture-in-picture; web-share",
   allowFullScreen: true,
   referrerPolicy: "strict-origin-when-cross-origin",
   loading: "lazy",
@@ -95,7 +95,7 @@ function extractFacebookCanonicalAndId(parsedUrl: URL): {
     }
   }
 
-  // 3. Plugin iframe pegado directamente: /plugins/video.php?href=...
+  // 3. Plugin iframe pegado directamente: /plugins/video.php?href=... (profundidad máxima 1)
   if (
     segments[0]?.toLowerCase() === "plugins" &&
     segments[1]?.toLowerCase() === "video.php" &&
@@ -105,7 +105,18 @@ function extractFacebookCanonicalAndId(parsedUrl: URL): {
     if (innerHref) {
       try {
         const innerUrl = new URL(innerHref);
-        if (ALLOWED_FACEBOOK_HOSTS.has(innerUrl.hostname.toLowerCase())) {
+        const innerSegments = innerUrl.pathname.split("/").filter(Boolean);
+        const isNestedPlugin =
+          innerSegments[0]?.toLowerCase() === "plugins" &&
+          innerSegments[1]?.toLowerCase() === "video.php";
+        if (
+          !isNestedPlugin &&
+          (innerUrl.protocol === "https:" || innerUrl.protocol === "http:") &&
+          !innerUrl.port &&
+          !innerUrl.username &&
+          !innerUrl.password &&
+          ALLOWED_FACEBOOK_HOSTS.has(innerUrl.hostname.toLowerCase())
+        ) {
           return extractFacebookCanonicalAndId(innerUrl);
         }
       } catch {
