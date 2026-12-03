@@ -47,6 +47,18 @@ export const DOCUMENT_IMAGE_FRAME_RATIOS: readonly DocumentImageFrameRatio[] = [
   "3/4",
 ] as const;
 
+/**
+ * Fase 5.4: Comportamiento independiente del flujo textual respecto a la imagen.
+ * - `"wrap"`: Rodear imagen (default histórico: las imágenes a izq/der permiten texto lateral).
+ * - `"below"`: Debajo de imagen (la imagen conserva su alineación izq/centro/der, pero el texto siguiente comienza debajo).
+ */
+export type DocumentImageTextWrap = "wrap" | "below";
+
+export const DOCUMENT_IMAGE_TEXT_WRAPS: readonly DocumentImageTextWrap[] = [
+  "wrap",
+  "below",
+] as const;
+
 // ============================================================================
 // 1. MARCAS DISCRIMINADAS
 // ============================================================================
@@ -188,6 +200,7 @@ export interface DocumentImageAttrs {
   width?: string | number | null;
   height?: string | number | null;
   layout?: DocumentImageLayout;
+  textWrap?: DocumentImageTextWrap;
   radius?: DocumentImageRadius | string | null;
   fit?: EditorialGalleryImageFit;
   positionX?: number;

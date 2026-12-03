@@ -6,6 +6,7 @@ import {
   serializePresentationToPuckFields,
   normalizeDocumentImageRadius,
   normalizeDocumentImageFrameRatio,
+  normalizeDocumentImageTextWrap,
   isDefaultDocumentImagePresentation,
   serializeImagePresentationToVerticalAlignment,
   parseImagePresentationFromVerticalAlignment,
@@ -327,6 +328,14 @@ export function serializeNodesToHtml(nodes: unknown[]): string {
           const alt = typeof node.attrs?.alt === "string" ? escapeHtml(node.attrs.alt) : "";
           const caption = typeof node.attrs?.caption === "string" ? escapeHtml(node.attrs.caption) : "";
           const layout = typeof node.attrs?.layout === "string" ? node.attrs.layout : "block-center";
+          const textWrap = normalizeDocumentImageTextWrap(node.attrs?.textWrap);
+          const layoutClass =
+            textWrap === "below" && layout === "float-left"
+              ? "doc-image--align-left doc-image--wrap-below"
+              : textWrap === "below" && layout === "float-right"
+                ? "doc-image--align-right doc-image--wrap-below"
+                : `doc-image--${layout}${textWrap === "below" ? " doc-image--wrap-below" : ""}`;
+          const textWrapAttr = textWrap === "below" ? ' data-text-wrap="below"' : "";
           const width = node.attrs?.width;
           const size = width ? (typeof width === "number" ? `${width}px` : String(width)) : undefined;
           const widthAttr = size ? ` data-width="${escapeHtml(size)}"` : "";
@@ -349,7 +358,7 @@ export function serializeNodesToHtml(nodes: unknown[]): string {
             : "";
 
           return (
-            `<figure class="doc-image doc-image--${layout}" data-node="documentImage" data-layout="${layout}"${assetAttr}${widthAttr}${radiusAttr}${presentationAttrs}${styleAttr}>` +
+            `<figure class="doc-image ${layoutClass}" data-node="documentImage" data-layout="${layout}"${textWrapAttr}${assetAttr}${widthAttr}${radiusAttr}${presentationAttrs}${styleAttr}>` +
             `<img src="${escapeHtml(url)}" alt="${alt}"${assetAttr} />` +
             (caption ? `<figcaption>${caption}</figcaption>` : "") +
             `</figure>`
@@ -482,6 +491,17 @@ export function newsToDocumentEditorContent(news?: Partial<INews> | null): {
           const explicitLayout = typeof props.layout === "string" ? props.layout : undefined;
           const layout = explicitLayout || mapPuckAlignmentToLayout(alignment, verticalAlignment);
           const parsedPresentation = parseImagePresentationFromVerticalAlignment(verticalAlignment);
+          const textWrap =
+            typeof props.textWrap === "string"
+              ? normalizeDocumentImageTextWrap(props.textWrap)
+              : parsedPresentation.textWrap;
+          const layoutClass =
+            textWrap === "below" && layout === "float-left"
+              ? "doc-image--align-left doc-image--wrap-below"
+              : textWrap === "below" && layout === "float-right"
+                ? "doc-image--align-right doc-image--wrap-below"
+                : `doc-image--${layout}${textWrap === "below" ? " doc-image--wrap-below" : ""}`;
+          const textWrapAttr = textWrap === "below" ? ' data-text-wrap="below"' : "";
           const radius = normalizeDocumentImageRadius(props.radius);
           const radiusAttr = radius ? ` data-radius="${escapeHtml(radius)}"` : "";
           const presentationAttrs = parsedPresentation.hasCustomPresentation
@@ -502,7 +522,7 @@ export function newsToDocumentEditorContent(news?: Partial<INews> | null): {
           // Solo incorporar si cuenta con referencia persistente
           if (url || assetId) {
             htmlChunks.push(
-              `<figure class="doc-image doc-image--${layout}" data-node="documentImage" data-layout="${layout}" data-asset-id="${assetId}"${widthAttr}${radiusAttr}${presentationAttrs}${style}>` +
+              `<figure class="doc-image ${layoutClass}" data-node="documentImage" data-layout="${layout}"${textWrapAttr} data-asset-id="${assetId}"${widthAttr}${radiusAttr}${presentationAttrs}${style}>` +
                 `<img src="${url}" alt="${alt}" data-asset-id="${assetId}" />` +
                 (caption ? `<figcaption>${caption}</figcaption>` : "") +
                 `</figure>`,
@@ -785,11 +805,13 @@ export function documentEditorToNewsPayload(params: {
         const alt = typeof node.attrs?.alt === "string" ? node.attrs.alt : "";
         const caption = typeof node.attrs?.caption === "string" ? node.attrs.caption : undefined;
         const layout = typeof node.attrs?.layout === "string" ? node.attrs.layout : "block-center";
+        const textWrap = normalizeDocumentImageTextWrap(node.attrs?.textWrap);
         const isFullWidth = layout === "full-width";
         const alignment = mapLayoutToPuckAlignment(layout);
         const radius = normalizeDocumentImageRadius(node.attrs?.radius);
         const verticalAlignment = serializeImagePresentationToVerticalAlignment({
           isFullWidth,
+          textWrap,
           fit: node.attrs?.fit,
           positionX: node.attrs?.positionX,
           positionY: node.attrs?.positionY,

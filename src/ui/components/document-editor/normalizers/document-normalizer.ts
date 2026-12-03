@@ -27,6 +27,7 @@ import { MAX_EDITORIAL_GALLERY_IMAGES } from "../types/document-schema";
 import {
   normalizeDocumentImageFrameRatio,
   normalizeDocumentImageRadius,
+  normalizeDocumentImageTextWrap,
   parseImagePresentationFromVerticalAlignment,
   resolveGalleryImagePresentation,
 } from "../utils/gallery-image-presentation";
@@ -343,6 +344,7 @@ function convertDocumentJSONToNodes(
         });
         const frameRatio = normalizeDocumentImageFrameRatio(attrs.frameRatio);
         const radius = normalizeDocumentImageRadius(attrs.radius);
+        const textWrap = normalizeDocumentImageTextWrap(attrs.textWrap);
 
         result.push({
           type: "image",
@@ -353,6 +355,7 @@ function convertDocumentJSONToNodes(
             alt: attrs.alt ?? null,
             caption: attrs.caption ?? null,
             layout,
+            textWrap,
             width: attrs.width ?? null,
             height: attrs.height ?? null,
             radius: radius ?? null,
@@ -788,6 +791,11 @@ function convertPuckBlocksToNodes(
           });
         }
 
+        const textWrap =
+          typeof props.textWrap === "string"
+            ? normalizeDocumentImageTextWrap(props.textWrap)
+            : parsedPresentation.textWrap;
+
         result.push({
           type: "image",
           id: blockId,
@@ -797,6 +805,7 @@ function convertPuckBlocksToNodes(
             alt,
             caption,
             layout,
+            textWrap,
             width:
               typeof props.size === "string" || typeof props.size === "number"
                 ? props.size
@@ -1473,9 +1482,15 @@ function processParsedHtmlElements(
         ].includes(attribs["data-layout"])
       ) {
         layout = attribs["data-layout"] as DocumentImageLayout;
-      } else if (attribs.class?.includes("doc-image--float-left")) {
+      } else if (
+        attribs.class?.includes("doc-image--float-left") ||
+        attribs.class?.includes("doc-image--align-left")
+      ) {
         layout = "float-left";
-      } else if (attribs.class?.includes("doc-image--float-right")) {
+      } else if (
+        attribs.class?.includes("doc-image--float-right") ||
+        attribs.class?.includes("doc-image--align-right")
+      ) {
         layout = "float-right";
       } else if (attribs.class?.includes("doc-image--full-width")) {
         layout = "full-width";
@@ -1490,6 +1505,11 @@ function processParsedHtmlElements(
         attribs["data-frame-ratio"],
       );
       const radius = normalizeDocumentImageRadius(attribs["data-radius"]);
+      const textWrap = attribs["data-text-wrap"]
+        ? normalizeDocumentImageTextWrap(attribs["data-text-wrap"])
+        : attribs.class?.includes("doc-image--wrap-below")
+        ? "below"
+        : "wrap";
 
       result.push({
         type: "image",
@@ -1500,6 +1520,7 @@ function processParsedHtmlElements(
           alt: alt || null,
           caption,
           layout,
+          textWrap,
           width: attribs["data-width"] || null,
           height: null,
           radius: radius ?? null,

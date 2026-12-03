@@ -2,6 +2,7 @@ import type React from "react";
 import type {
   DocumentImageFrameRatio,
   DocumentImageRadius,
+  DocumentImageTextWrap,
   EditorialGalleryImageFit,
   EditorialGalleryFocalPreset,
   EditorialGalleryImagePresentation,
@@ -357,6 +358,13 @@ export function normalizeDocumentImageFrameRatio(raw: unknown): DocumentImageFra
   return VALID_FRAME_RATIO_SET.has(trimmed) ? (trimmed as DocumentImageFrameRatio) : "auto";
 }
 
+export function normalizeDocumentImageTextWrap(raw: unknown): DocumentImageTextWrap {
+  if (typeof raw === "string" && raw.trim().toLowerCase() === "below") {
+    return "below";
+  }
+  return "wrap";
+}
+
 export function getDocumentImageFrameAspectClass(frameRatio?: DocumentImageFrameRatio | null): string {
   switch (frameRatio) {
     case "16/9":
@@ -385,16 +393,19 @@ export function isDefaultDocumentImagePresentation(
 }
 
 /**
- * Serializa de forma determinista y retrocompatible el estado de presentación (full-width + encuadre)
- * hacia el campo `verticalAlignment` / `imageVerticalAlignment` aceptado por el validador backend actual
+ * Serializa de forma determinista y retrocompatible el estado de presentación
+ * (full-width + ajuste de texto + encuadre) hacia el campo `verticalAlignment` /
+ * `imageVerticalAlignment` aceptado por el validador backend actual
  * (`nest-gestion360/src/news/utils/structured-content.validator.ts`).
  *
- * - Imagen normal sin encuadre: `undefined`
- * - Imagen `full-width` sin encuadre: `"stretch"` (idéntico a Fase 5.1)
- * - Imagen con encuadre personalizado: `"frame:<fit>:<x>:<y>:<ratio>"` (o `"stretch|frame:..."` si `full-width`)
+ * - Imagen normal sin encuadre y con ajuste histórico `"wrap"`: `undefined`
+ * - Imagen `full-width` sin encuadre ni `"below"`: `"stretch"` (idéntico a Fase 5.1)
+ * - Ajuste `"below"` agrega el token `"wrap:below"` (independiente de alineación y encuadre)
+ * - Encuadre personalizado agrega `"frame:<fit>:<x>:<y>:<ratio>"`
  */
 export function serializeImagePresentationToVerticalAlignment(params: {
   isFullWidth?: boolean;
+  textWrap?: unknown;
   fit?: unknown;
   positionX?: unknown;
   positionY?: unknown;
@@ -404,6 +415,7 @@ export function serializeImagePresentationToVerticalAlignment(params: {
   const positionX = clampFocalPercent(params.positionX, 50);
   const positionY = clampFocalPercent(params.positionY, 50);
   const frameRatio = normalizeDocumentImageFrameRatio(params.frameRatio);
+  const textWrap = normalizeDocumentImageTextWrap(params.textWrap);
   const hasCustom = !isDefaultDocumentImagePresentation({
     fit,
     positionX,
@@ -411,26 +423,29 @@ export function serializeImagePresentationToVerticalAlignment(params: {
     frameRatio,
   });
 
-  const frameToken = hasCustom
-    ? `frame:${fit}:${positionX}:${positionY}:${frameRatio}`
-    : null;
-
-  if (params.isFullWidth && frameToken) {
-    return `stretch|${frameToken}`;
-  }
+  const tokens: string[] = [];
   if (params.isFullWidth) {
-    return "stretch";
+    tokens.push("stretch");
   }
-  return frameToken ?? undefined;
+  if (textWrap === "below") {
+    tokens.push("wrap:below");
+  }
+  if (hasCustom) {
+    tokens.push(`frame:${fit}:${positionX}:${positionY}:${frameRatio}`);
+  }
+
+  return tokens.length > 0 ? tokens.join("|") : undefined;
 }
 
 /**
- * Restaura de forma segura la bandera `full-width` y la presentación de encuadre desde
- * `verticalAlignment` / `imageVerticalAlignment`, preservando compatibilidad total con
- * bloques históricos Puck v1 (`"flex-start"`, `"center"`, `"flex-end"`, `"stretch"`).
+ * Restaura de forma segura `full-width`, `textWrap` (`"wrap" | "below"`) y presentación
+ * de encuadre desde `verticalAlignment` / `imageVerticalAlignment`, preservando
+ * compatibilidad total con bloques históricos Puck v1 (`"flex-start"`, `"center"`,
+ * `"flex-end"`, `"stretch"`).
  */
 export function parseImagePresentationFromVerticalAlignment(raw: unknown): {
   isFullWidth: boolean;
+  textWrap: DocumentImageTextWrap;
   baseVerticalAlignment: "flex-start" | "center" | "flex-end" | "stretch" | null;
   fit: EditorialGalleryImageFit;
   positionX: number;
@@ -440,6 +455,7 @@ export function parseImagePresentationFromVerticalAlignment(raw: unknown): {
 } {
   const fallback = {
     isFullWidth: false,
+    textWrap: "wrap" as DocumentImageTextWrap,
     baseVerticalAlignment: null as
       | "flex-start"
       | "center"
@@ -460,6 +476,7 @@ export function parseImagePresentationFromVerticalAlignment(raw: unknown): {
   const trimmed = raw.trim();
   const segments = trimmed.split("|");
   let isFullWidth = false;
+  let textWrap: DocumentImageTextWrap = "wrap";
   let baseVerticalAlignment:
     | "flex-start"
     | "center"
@@ -476,6 +493,10 @@ export function parseImagePresentationFromVerticalAlignment(raw: unknown): {
     if (seg === "stretch") {
       isFullWidth = true;
       baseVerticalAlignment = "stretch";
+    } else if (seg === "wrap:below") {
+      textWrap = "below";
+    } else if (seg === "wrap:wrap") {
+      textWrap = "wrap";
     } else if (seg === "flex-start" || seg === "center" || seg === "flex-end") {
       baseVerticalAlignment = seg;
     } else if (seg.startsWith("frame:")) {
@@ -498,6 +519,7 @@ export function parseImagePresentationFromVerticalAlignment(raw: unknown): {
 
   return {
     isFullWidth,
+    textWrap,
     baseVerticalAlignment,
     fit,
     positionX,

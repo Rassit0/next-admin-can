@@ -473,6 +473,7 @@ describe("Fase 5.2 — Imágenes Individuales y Citas Editoriales", () => {
       const parsed = parseImagePresentationFromVerticalAlignment(encoded);
       expect(parsed).toEqual({
         isFullWidth: true,
+        textWrap: "wrap",
         baseVerticalAlignment: "stretch",
         fit: "cover",
         positionX: 25,

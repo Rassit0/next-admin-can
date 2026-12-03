@@ -21,10 +21,17 @@ import {
   Move,
   RefreshCw,
   Crop,
+  ArrowUp,
+  ArrowDown,
+  Minus,
+  Plus,
+  WrapText,
 } from "lucide-react";
+import { TextSelection } from "@tiptap/pm/state";
 import {
   validateImageFile,
   type DocumentImageLayout,
+  type DocumentImageTextWrap,
   type DocumentImageAttrs,
   type DocumentImageFrameRatio,
   type DocumentImageRadius,
@@ -45,6 +52,7 @@ import {
   getGalleryImageVisualStyles,
   normalizeDocumentImageFrameRatio,
   normalizeDocumentImageRadius,
+  normalizeDocumentImageTextWrap,
   getDocumentImageFrameAspectClass,
   isDefaultDocumentImagePresentation,
   evaluatePresentationAfterReplace,
@@ -54,6 +62,8 @@ import {
   calculateAutoScrollSpeed,
   type ImageDropTargetResult,
 } from "./utils/image-dnd";
+import { useFloatingPosition } from "./utils/use-floating-position";
+import { getBlockMoveBounds, moveBlockNodeStep } from "./utils/move-block-node";
 
 /**
  * Calcula los estilos de posicionamiento y tamaño de la previsualización WYSIWYG
@@ -139,6 +149,7 @@ export function DocumentImageView({
     caption,
     width,
     layout = "block-center",
+    textWrap = "wrap",
     radius = null,
     fit = "cover",
     positionX = 50,
@@ -146,6 +157,7 @@ export function DocumentImageView({
     frameRatio = "auto",
   } = attrs;
 
+  const normalizedTextWrap: DocumentImageTextWrap = normalizeDocumentImageTextWrap(textWrap);
   const normalizedRadius = normalizeDocumentImageRadius(radius);
   const normalizedFrameRatio = normalizeDocumentImageFrameRatio(frameRatio);
   const frameAspectClass = getDocumentImageFrameAspectClass(normalizedFrameRatio);
@@ -227,6 +239,11 @@ export function DocumentImageView({
   const [isDraggingFocal, setIsDraggingFocal] = useState(false);
   const imageElementRef = useRef<HTMLImageElement | null>(null);
   const frameBoxRef = useRef<HTMLDivElement | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const framingBtnRef = useRef<HTMLButtonElement | null>(null);
+  const framingPopoverRef = useRef<HTMLDivElement | null>(null);
+  const altBtnRef = useRef<HTMLButtonElement | null>(null);
+  const altPopoverRef = useRef<HTMLDivElement | null>(null);
 
   // Estado no destructivo para reemplazo de imagen (mantiene src/assetId previo hasta éxito)
   const [replaceState, setReplaceState] = useState<{
@@ -282,6 +299,129 @@ export function DocumentImageView({
     isFramed &&
     visualStyles.presentation.fit === "cover" &&
     isAdjustingFocal;
+
+  const isToolbarOpen = Boolean(selected && !isUploading && !isError);
+
+  const toolbarFloat = useFloatingPosition({
+    open: isToolbarOpen,
+    referenceRef: imageContainerRef,
+    floatingRef: toolbarRef,
+    placement: "top",
+    strategy: "fixed",
+    offsetPx: 10,
+    padding: 8,
+    constrainSize: true,
+  });
+  const updateToolbarPosition = toolbarFloat.update;
+
+  // Recalcular posición de la barra flotante al cambiar alineación, ajuste de texto, ancho o proporción
+  useEffect(() => {
+    if (!isToolbarOpen) return;
+    updateToolbarPosition();
+    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+      const rafId = window.requestAnimationFrame(() => {
+        updateToolbarPosition();
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+  }, [
+    isToolbarOpen,
+    layout,
+    normalizedTextWrap,
+    width,
+    normalizedFrameRatio,
+    updateToolbarPosition,
+  ]);
+
+  const framingPopoverFloat = useFloatingPosition({
+    open: isToolbarOpen && showFramingPopover,
+    referenceRef: framingBtnRef,
+    floatingRef: framingPopoverRef,
+    placement: "bottom",
+    strategy: "fixed",
+    offsetPx: 8,
+    padding: 8,
+    constrainSize: true,
+  });
+
+  const altPopoverFloat = useFloatingPosition({
+    open: isToolbarOpen && showAltPopover,
+    referenceRef: altBtnRef,
+    floatingRef: altPopoverRef,
+    placement: "bottom",
+    strategy: "fixed",
+    offsetPx: 8,
+    padding: 8,
+    constrainSize: true,
+  });
+
+  // Cerrar selección o popovers con Escape cuando la imagen está seleccionada
+  useEffect(() => {
+    if (!selected) return;
+    const handleEsc = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape") return;
+      if (showFramingPopover) {
+        ev.preventDefault();
+        setShowFramingPopover(false);
+        return;
+      }
+      if (showAltPopover) {
+        ev.preventDefault();
+        setShowAltPopover(false);
+        return;
+      }
+      if (isAdjustingFocal) {
+        ev.preventDefault();
+        setIsAdjustingFocal(false);
+        return;
+      }
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  }, [selected, showFramingPopover, showAltPopover, isAdjustingFocal]);
+
+  // Posición y límites accesibles de movimiento arriba/abajo
+  const currentPos = typeof getPos === "function" ? getPos() : undefined;
+  const moveBounds = getBlockMoveBounds(editor, currentPos);
+
+  const handleStepMove = (direction: "up" | "down") => {
+    const pos = typeof getPos === "function" ? getPos() : undefined;
+    moveBlockNodeStep(editor, pos, direction);
+  };
+
+  const handleDeselectImage = () => {
+    setShowFramingPopover(false);
+    setShowAltPopover(false);
+    setIsAdjustingFocal(false);
+    const pos = typeof getPos === "function" ? getPos() : undefined;
+    if (editor && !editor.isDestroyed && typeof pos === "number") {
+      try {
+        const afterPos = Math.min(pos + node.nodeSize, editor.state.doc.content.size);
+        const $after = editor.state.doc.resolve(afterPos);
+        const tr = editor.state.tr.setSelection(TextSelection.near($after));
+        editor.view.dispatch(tr);
+      } catch {
+        editor.commands.blur();
+      }
+    }
+  };
+
+  const getCurrentWidthPercent = (): number => {
+    if (typeof width === "string" && width.endsWith("%")) {
+      const parsed = parseFloat(width);
+      if (!isNaN(parsed) && parsed > 0) {
+        return Math.max(15, Math.min(100, Math.round(parsed)));
+      }
+    }
+    if (layout === "full-width") return 100;
+    return 100;
+  };
+
+  const handleStepWidth = (deltaPct: number) => {
+    const currentPct = getCurrentWidthPercent();
+    const nextPct = Math.max(15, Math.min(100, currentPct + deltaPct));
+    updateAttributes({ width: `${nextPct}%`, height: null });
+  };
 
   const measureImageNaturalDimensions = (
     previewUrl: string,
@@ -528,7 +668,7 @@ export function DocumentImageView({
     if (!isFocalAdjustActive) {
       return;
     }
-    if (e.button !== 0) return;
+    if (e.pointerType !== "touch" && e.pointerType !== "pen" && e.button !== 0) return;
     const target = e.target as HTMLElement;
     if (
       target.closest("button") ||
@@ -540,6 +680,12 @@ export function DocumentImageView({
 
     e.preventDefault();
     e.stopPropagation();
+
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // ignore en entornos sin pointer capture (ej. JSDOM)
+    }
 
     const box = frameBoxRef.current;
     const rect = box?.getBoundingClientRect();
@@ -607,9 +753,14 @@ export function DocumentImageView({
     }
   }, [uploadId, storage]);
 
-  // Manejo de cambio de layout
+  // Manejo de cambio de layout (independiente de textWrap)
   const handleLayoutChange = (newLayout: DocumentImageLayout) => {
     updateAttributes({ layout: newLayout });
+  };
+
+  // Manejo de cambio de ajuste del texto (independiente de layout)
+  const handleTextWrapChange = (nextWrap: DocumentImageTextWrap) => {
+    updateAttributes({ textWrap: nextWrap });
   };
 
   // Manejo de guardado de texto alternativo
@@ -667,8 +818,8 @@ export function DocumentImageView({
       return;
     }
 
-    // Solo botón principal
-    if (e.button !== 0) return;
+    // Solo botón principal en mouse; permitir toque y lápiz
+    if (e.pointerType !== "touch" && e.pointerType !== "pen" && e.button !== 0) return;
 
     // Seleccionar el nodo en ProseMirror sin iniciar ningún movimiento ni mutación
     const sourcePos = typeof getPos === "function" ? getPos() : undefined;
@@ -683,8 +834,8 @@ export function DocumentImageView({
 
   // Iniciar interacción de movimiento con el puntero EXCLUSIVAMENTE desde image-move-handle
   const handleMovePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Solo botón principal (izquierdo o toque primario)
-    if (e.button !== 0) return;
+    // Solo botón principal en mouse; permitir toque y lápiz
+    if (e.pointerType !== "touch" && e.pointerType !== "pen" && e.button !== 0) return;
     if (
       isResizing ||
       isEditingCaption ||
@@ -698,6 +849,12 @@ export function DocumentImageView({
 
     e.preventDefault();
     e.stopPropagation();
+
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // ignore en entornos sin pointer capture
+    }
 
     const sourcePos = typeof getPos === "function" ? getPos() : undefined;
     if (sourcePos === undefined) return;
@@ -880,10 +1037,16 @@ export function DocumentImageView({
 
   // Iniciar redimensionamiento libre continuo con el puntero
   const handleResizeStart = (e: React.PointerEvent<HTMLDivElement>) => {
-    // Solo botón principal
-    if (e.button !== 0) return;
+    // Solo botón principal en mouse; permitir toque y lápiz
+    if (e.pointerType !== "touch" && e.pointerType !== "pen" && e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      // ignore en entornos sin pointer capture
+    }
 
     // Obtener contenedor editorial de referencia (.document-canvas-sheet)
     const canvasSheet =
@@ -985,42 +1148,65 @@ export function DocumentImageView({
     updateAttributes({ width: preset, height: null });
   };
 
-  // Clases CSS según layout editorial
-  const getLayoutClasses = (currentLayout: DocumentImageLayout) => {
+  // Clases CSS según alineación (layout) y ajuste de texto independiente (textWrap)
+  const getLayoutClasses = (
+    currentLayout: DocumentImageLayout,
+    currentTextWrap: DocumentImageTextWrap,
+  ) => {
+    const isBelow = currentTextWrap === "below";
     switch (currentLayout) {
       case "float-left":
-        return "float-left mr-6 mb-4 my-2 max-w-full sm:max-w-[50%]";
+        return isBelow
+          ? "doc-image--align-left doc-image--wrap-below float-none clear-both block ml-0 mr-auto my-6 max-w-full"
+          : "doc-image--float-left float-left mr-6 mb-4 my-2 max-w-full sm:max-w-[50%]";
       case "float-right":
-        return "float-right ml-6 mb-4 my-2 max-w-full sm:max-w-[50%]";
+        return isBelow
+          ? "doc-image--align-right doc-image--wrap-below float-none clear-both block ml-auto mr-0 my-6 max-w-full"
+          : "doc-image--float-right float-right ml-6 mb-4 my-2 max-w-full sm:max-w-[50%]";
       case "full-width":
-        return "w-full my-6 clear-both block";
+        return `doc-image--full-width ${isBelow ? "doc-image--wrap-below " : ""}w-full my-6 clear-both block`;
       case "block-center":
       default:
-        return "my-6 mx-auto block text-center clear-both max-w-full";
+        return `doc-image--block-center ${isBelow ? "doc-image--wrap-below " : ""}my-6 mx-auto block text-center clear-both max-w-full`;
     }
   };
 
   const buttonBase =
-    "p-1.5 rounded-md text-[var(--foreground)] hover:bg-[var(--surface-secondary)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-1 focus-visible:ring-primary text-xs cursor-pointer";
+    "inline-flex items-center justify-center min-w-[34px] min-h-[34px] sm:min-w-[28px] sm:min-h-[28px] p-1.5 rounded-md text-[var(--foreground)] hover:bg-[var(--surface-secondary)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-primary text-xs cursor-pointer";
   const buttonActive = "bg-primary/15 text-primary font-semibold hover:bg-primary/20";
 
   const resolvedWidth = previewWidth ? `${previewWidth}px` : width ? (typeof width === "number" ? `${width}px` : width) : undefined;
+  const isSideBelow =
+    (layout === "float-left" || layout === "float-right") &&
+    normalizedTextWrap === "below";
+  const isSideBelowNoWidth = isSideBelow && !resolvedWidth;
 
   return (
     <NodeViewWrapper
       as="figure"
       data-node="documentImage"
       data-layout={layout}
+      data-text-wrap={normalizedTextWrap}
       data-upload-id={uploadId || undefined}
-      className={`document-image-node-view relative group transition-all select-none ${getLayoutClasses(
+      className={`document-image-node-view doc-image relative group transition-shadow select-none ${getLayoutClasses(
         layout,
+        normalizedTextWrap,
       )}`}
       style={{
         width:
           layout === "full-width"
             ? "100%"
-            : resolvedWidth || (isFramed ? "100%" : undefined),
+            : resolvedWidth || (isSideBelowNoWidth ? "50%" : isFramed ? "100%" : undefined),
         maxWidth: "100%",
+        ...(isSideBelow
+          ? {
+              float: "none" as const,
+              clear: "both" as const,
+              display: "block",
+              marginLeft: layout === "float-right" ? "auto" : "0px",
+              marginRight: layout === "float-left" ? "auto" : "0px",
+            }
+          : {}),
       }}
     >
       <div
@@ -1028,7 +1214,7 @@ export function DocumentImageView({
         data-testid="image-move-zone"
         onPointerDown={handleContainerPointerDown}
         className={`relative ${
-          isFramed || layout === "full-width" || Boolean(resolvedWidth)
+          isFramed || layout === "full-width" || Boolean(resolvedWidth) || isSideBelowNoWidth
             ? "block w-full"
             : "inline-block"
         } rounded-lg overflow-visible transition-shadow ${
@@ -1041,12 +1227,18 @@ export function DocumentImageView({
             : "cursor-pointer hover:ring-1 hover:ring-primary/40"
         }`}
       >
-        {/* 1. Barra contextual flotante cuando la imagen está seleccionada */}
-        {selected && !isUploading && !isError && (
+        {/* 1. Barra contextual flotante adaptable cuando la imagen está seleccionada */}
+        {isToolbarOpen && (
           <div
+            ref={toolbarRef}
             data-testid="document-image-toolbar"
             role="toolbar"
             aria-label="Herramientas de imagen"
+            draggable={false}
+            onDragStart={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
             onMouseDown={(e) => {
               const target = e.target as HTMLElement;
               const isNativeControl =
@@ -1062,77 +1254,187 @@ export function DocumentImageView({
             onPointerDown={(e) => {
               e.stopPropagation();
             }}
-            className="absolute -top-11 left-1/2 -translate-x-1/2 z-30 flex items-center gap-0.5 p-1 rounded-lg border border-[var(--border)] bg-[var(--overlay)] text-[var(--overlay-foreground)] shadow-xl ring-1 ring-black/5 [.dark_&]:ring-white/10 select-none"
+            style={
+              toolbarFloat.isPositioned
+                ? {
+                    position: toolbarFloat.strategy,
+                    left: `${toolbarFloat.x}px`,
+                    top: `${toolbarFloat.y}px`,
+                    maxWidth: `${toolbarFloat.maxWidth}px`,
+                  }
+                : undefined
+            }
+            className={`${
+              toolbarFloat.isPositioned
+                ? "z-50"
+                : "absolute -top-12 left-1/2 -translate-x-1/2 z-30"
+            } flex flex-wrap items-center justify-center gap-0.5 p-1 rounded-xl border border-[var(--border)] bg-[var(--overlay)] text-[var(--overlay-foreground)] shadow-xl ring-1 ring-black/5 [.dark_&]:ring-white/10 max-w-[calc(100vw-16px)] select-none`}
           >
-            {/* Alineaciones */}
-            <button
-              type="button"
-              data-testid="image-btn-float-left"
-              onClick={() => handleLayoutChange("float-left")}
-              className={`${buttonBase} ${layout === "float-left" ? buttonActive : ""}`}
-              title="Alinear a la izquierda con ajuste de texto"
-              aria-label="Alinear a la izquierda"
-            >
-              <AlignLeft className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              data-testid="image-btn-block-center"
-              onClick={() => handleLayoutChange("block-center")}
-              className={`${buttonBase} ${layout === "block-center" ? buttonActive : ""}`}
-              title="Centrar en bloque"
-              aria-label="Centrar"
-            >
-              <AlignCenter className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              data-testid="image-btn-float-right"
-              onClick={() => handleLayoutChange("float-right")}
-              className={`${buttonBase} ${layout === "float-right" ? buttonActive : ""}`}
-              title="Alinear a la derecha con ajuste de texto"
-              aria-label="Alinear a la derecha"
-            >
-              <AlignRight className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              data-testid="image-btn-full-width"
-              onClick={() => handleLayoutChange("full-width")}
-              className={`${buttonBase} ${layout === "full-width" ? buttonActive : ""}`}
-              title="Ancho completo"
-              aria-label="Ancho completo"
-            >
-              <Maximize2 className="w-3.5 h-3.5" />
-            </button>
+            {/* Grupo 1: Alineación de imagen */}
+            <div className="flex items-center gap-0.5" role="group" aria-label="Alineación de imagen">
+              <button
+                type="button"
+                data-testid="image-btn-float-left"
+                onClick={() => handleLayoutChange("float-left")}
+                className={`${buttonBase} ${layout === "float-left" ? buttonActive : ""}`}
+                title="Alinear a la izquierda"
+                aria-label="Alinear a la izquierda"
+                aria-pressed={layout === "float-left"}
+              >
+                <AlignLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                data-testid="image-btn-block-center"
+                onClick={() => handleLayoutChange("block-center")}
+                className={`${buttonBase} ${layout === "block-center" ? buttonActive : ""}`}
+                title="Centrar imagen"
+                aria-label="Centrar"
+                aria-pressed={layout === "block-center"}
+              >
+                <AlignCenter className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                data-testid="image-btn-float-right"
+                onClick={() => handleLayoutChange("float-right")}
+                className={`${buttonBase} ${layout === "float-right" ? buttonActive : ""}`}
+                title="Alinear a la derecha"
+                aria-label="Alinear a la derecha"
+                aria-pressed={layout === "float-right"}
+              >
+                <AlignRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                data-testid="image-btn-full-width"
+                onClick={() => handleLayoutChange("full-width")}
+                className={`${buttonBase} ${layout === "full-width" ? buttonActive : ""}`}
+                title="Ancho completo"
+                aria-label="Ancho completo"
+                aria-pressed={layout === "full-width"}
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
 
-            <div className="h-4 w-[1px] bg-border mx-0.5" aria-hidden="true" />
+            <div className="h-4 w-[1px] bg-[var(--border)] mx-0.5 hidden sm:block" aria-hidden="true" />
 
-            {/* Presets de tamaño rápido */}
-            <div className="flex items-center gap-0.5">
+            {/* Grupo 1B: Ajuste del texto independiente (Fase 5.4: solo aplica y se muestra en alineación lateral) */}
+            {(layout === "float-left" || layout === "float-right") && (
+              <>
+                <div
+                  className="flex items-center gap-0.5 bg-[var(--surface-secondary)] rounded-lg p-0.5 border border-[var(--border)]"
+                  role="group"
+                  aria-label="Ajuste del texto"
+                >
+                  <button
+                    type="button"
+                    data-testid="image-btn-wrap-around"
+                    onClick={() => handleTextWrapChange("wrap")}
+                    aria-pressed={normalizedTextWrap === "wrap"}
+                    aria-label="Rodear imagen"
+                    title="Rodear imagen: el texto fluye al costado de la imagen"
+                    className={`inline-flex items-center gap-1 min-h-[30px] sm:min-h-[24px] px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer ${
+                      normalizedTextWrap === "wrap"
+                        ? "bg-primary text-white font-semibold shadow-xs"
+                        : "text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--overlay)]/70"
+                    }`}
+                  >
+                    <WrapText className="w-3 h-3 shrink-0 pointer-events-none" />
+                    <span className="pointer-events-none">Rodear</span>
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="image-btn-wrap-below"
+                    onClick={() => handleTextWrapChange("below")}
+                    aria-pressed={normalizedTextWrap === "below"}
+                    aria-label="Debajo de imagen"
+                    title="Debajo de imagen: conserva la alineación pero el texto siguiente comienza debajo"
+                    className={`inline-flex items-center gap-1 min-h-[30px] sm:min-h-[24px] px-1.5 py-0.5 rounded text-[10px] font-medium transition-colors cursor-pointer ${
+                      normalizedTextWrap === "below"
+                        ? "bg-primary text-white font-semibold shadow-xs"
+                        : "text-[var(--muted)] hover:text-[var(--foreground)] hover:bg-[var(--overlay)]/70"
+                    }`}
+                  >
+                    <svg
+                      className="w-3 h-3 shrink-0 pointer-events-none"
+                      viewBox="0 0 16 16"
+                      fill="none"
+                      aria-hidden="true"
+                    >
+                      <rect
+                        x="2.5"
+                        y="2"
+                        width="7"
+                        height="5.5"
+                        rx="1"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                      />
+                      <path
+                        d="M2.5 11H13.5M2.5 14H11"
+                        stroke="currentColor"
+                        strokeWidth="1.5"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                    <span className="pointer-events-none">Debajo</span>
+                  </button>
+                </div>
+
+                <div className="h-4 w-[1px] bg-[var(--border)] mx-0.5 hidden sm:block" aria-hidden="true" />
+              </>
+            )}
+
+            {/* Grupo 2: Presets de tamaño + ajuste fino accesible (-5% / +5%) */}
+            <div className="flex items-center gap-0.5" role="group" aria-label="Tamaño de imagen">
+              <button
+                type="button"
+                data-testid="image-btn-size-decrease"
+                onClick={() => handleStepWidth(-5)}
+                disabled={getCurrentWidthPercent() <= 15}
+                className={buttonBase}
+                title="Reducir ancho 5%"
+                aria-label="Reducir ancho de imagen"
+              >
+                <Minus className="w-3 h-3" />
+              </button>
               {(["25%", "50%", "75%", "100%"] as const).map((pct) => (
                 <button
                   key={pct}
                   type="button"
                   data-testid={`image-btn-size-${pct}`}
                   onClick={() => handleApplyWidthPreset(pct)}
-                  className={`px-1.5 py-0.5 text-[10px] rounded font-medium transition-colors ${
+                  className={`min-h-[30px] sm:min-h-[26px] px-1.5 py-0.5 text-[10px] rounded font-medium transition-colors cursor-pointer ${
                     width === pct
                       ? "bg-primary text-white font-semibold shadow-xs"
                       : "text-[var(--muted)] hover:bg-[var(--surface-secondary)] hover:text-[var(--foreground)]"
                   }`}
                   title={`Tamaño ${pct}`}
+                  aria-pressed={width === pct}
                 >
                   {pct}
                 </button>
               ))}
+              <button
+                type="button"
+                data-testid="image-btn-size-increase"
+                onClick={() => handleStepWidth(5)}
+                disabled={getCurrentWidthPercent() >= 100}
+                className={buttonBase}
+                title="Aumentar ancho 5%"
+                aria-label="Aumentar ancho de imagen"
+              >
+                <Plus className="w-3 h-3" />
+              </button>
 
               {/* Indicador de tamaño personalizado cuando no coincide con los presets */}
               {width &&
                 !(["25%", "50%", "75%", "100%"] as readonly (string | number)[]).includes(width) && (
                   <span
                     data-testid="image-custom-size-indicator"
-                    className="px-1.5 py-0.5 text-[10px] rounded bg-muted text-foreground font-semibold border border-border/60"
+                    className="px-1.5 py-0.5 text-[10px] rounded bg-[var(--surface-secondary)] text-[var(--foreground)] font-semibold border border-[var(--border)] tabular-nums"
                     title="Tamaño libre personalizado"
                   >
                     {typeof width === "number" ? `${width}px` : width}
@@ -1140,11 +1442,41 @@ export function DocumentImageView({
                 )}
             </div>
 
-            <div className="h-4 w-[1px] bg-border mx-0.5" aria-hidden="true" />
+            <div className="h-4 w-[1px] bg-[var(--border)] mx-0.5 hidden sm:block" aria-hidden="true" />
 
+            {/* Grupo 3: Movimiento accesible arriba / abajo (alternativa táctil al arrastre) */}
+            <div className="flex items-center gap-0.5" role="group" aria-label="Reordenar bloque de imagen">
+              <button
+                type="button"
+                data-testid="image-btn-move-up"
+                onClick={() => handleStepMove("up")}
+                disabled={!moveBounds.canMoveUp}
+                className={buttonBase}
+                title="Subir imagen un bloque"
+                aria-label="Mover imagen hacia arriba"
+              >
+                <ArrowUp className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                data-testid="image-btn-move-down"
+                onClick={() => handleStepMove("down")}
+                disabled={!moveBounds.canMoveDown}
+                className={buttonBase}
+                title="Bajar imagen un bloque"
+                aria-label="Mover imagen hacia abajo"
+              >
+                <ArrowDown className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="h-4 w-[1px] bg-[var(--border)] mx-0.5 hidden sm:block" aria-hidden="true" />
+
+            {/* Grupo 4: Metadatos, Encuadre y Reemplazo */}
             {/* Texto alternativo (Alt) */}
             <div className="relative">
               <button
+                ref={altBtnRef}
                 type="button"
                 data-testid="image-btn-alt"
                 onClick={() => {
@@ -1154,13 +1486,30 @@ export function DocumentImageView({
                 className={`${buttonBase} ${alt ? buttonActive : ""}`}
                 title="Texto alternativo accesible"
                 aria-label="Editar texto alternativo"
+                aria-expanded={showAltPopover}
               >
                 <FileText className="w-3.5 h-3.5" />
               </button>
 
               {showAltPopover && (
                 <div
-                  className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 p-2.5 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-40 w-64"
+                  ref={altPopoverRef}
+                  style={
+                    altPopoverFloat.isPositioned
+                      ? {
+                          position: altPopoverFloat.strategy,
+                          left: `${altPopoverFloat.x}px`,
+                          top: `${altPopoverFloat.y}px`,
+                          maxWidth: `${altPopoverFloat.maxWidth}px`,
+                          maxHeight: `${altPopoverFloat.maxHeight}px`,
+                        }
+                      : undefined
+                  }
+                  className={`${
+                    altPopoverFloat.isPositioned
+                      ? "z-[60]"
+                      : "absolute top-full left-1/2 -translate-x-1/2 mt-1.5 z-40"
+                  } p-2.5 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 w-64 max-w-[calc(100vw-16px)] overflow-y-auto`}
                   role="dialog"
                   aria-label="Texto alternativo"
                 >
@@ -1213,6 +1562,7 @@ export function DocumentImageView({
             {/* Encuadre, ajuste y esquinas (Fase 5.2.2 + 5.2.3) */}
             <div className="relative">
               <button
+                ref={framingBtnRef}
                 type="button"
                 data-testid="image-btn-framing"
                 onClick={() => {
@@ -1226,16 +1576,33 @@ export function DocumentImageView({
                 }`}
                 title="Encuadre, proporción y esquinas"
                 aria-label="Encuadre y bordes"
+                aria-expanded={showFramingPopover}
               >
                 <Crop className="w-3.5 h-3.5" />
               </button>
 
               {showFramingPopover && (
                 <div
+                  ref={framingPopoverRef}
                   data-testid="image-framing-popover"
                   role="dialog"
                   aria-label="Encuadre y bordes de imagen"
-                  className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 p-3 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-40 w-72 space-y-3 text-left"
+                  style={
+                    framingPopoverFloat.isPositioned
+                      ? {
+                          position: framingPopoverFloat.strategy,
+                          left: `${framingPopoverFloat.x}px`,
+                          top: `${framingPopoverFloat.y}px`,
+                          maxWidth: `${framingPopoverFloat.maxWidth}px`,
+                          maxHeight: `${framingPopoverFloat.maxHeight}px`,
+                        }
+                      : undefined
+                  }
+                  className={`${
+                    framingPopoverFloat.isPositioned
+                      ? "z-[60]"
+                      : "absolute top-full left-1/2 -translate-x-1/2 mt-1.5 z-40"
+                  } p-3 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 w-72 max-w-[calc(100vw-16px)] overflow-y-auto space-y-3 text-left`}
                 >
                   {/* 1. Esquinas / Radio de borde */}
                   <div className="space-y-1.5">
@@ -1479,18 +1846,30 @@ export function DocumentImageView({
               aria-hidden="true"
             />
 
-            <div className="h-4 w-[1px] bg-border mx-0.5" aria-hidden="true" />
+            <div className="h-4 w-[1px] bg-[var(--border)] mx-0.5" aria-hidden="true" />
 
             {/* Eliminar imagen */}
             <button
               type="button"
               data-testid="image-btn-delete"
               onClick={() => deleteNode()}
-              className="p-1.5 rounded-md text-destructive hover:bg-destructive/10 transition-colors"
+              className={`${buttonBase} text-[var(--danger)] hover:bg-[var(--danger)]/10`}
               title="Eliminar imagen"
               aria-label="Eliminar imagen"
             >
               <Trash2 className="w-3.5 h-3.5" />
+            </button>
+
+            {/* Salir de la selección (útil en pantallas táctiles) */}
+            <button
+              type="button"
+              data-testid="image-btn-deselect"
+              onClick={handleDeselectImage}
+              className={buttonBase}
+              title="Salir de la selección (Esc)"
+              aria-label="Deseleccionar imagen"
+            >
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
@@ -1609,8 +1988,8 @@ export function DocumentImageView({
               } ${
                 isFocalAdjustActive
                   ? isDraggingFocal
-                    ? "cursor-grabbing ring-2 ring-neon"
-                    : "cursor-grab ring-2 ring-neon/70"
+                    ? "cursor-grabbing touch-none ring-2 ring-neon"
+                    : "cursor-grab touch-none ring-2 ring-neon/70"
                   : ""
               }`}
               style={{
@@ -1727,33 +2106,59 @@ export function DocumentImageView({
             <div
               data-testid="image-move-handle"
               onPointerDown={handleMovePointerDown}
-              className={`absolute top-2 left-2 p-1.5 rounded-md bg-background/95 hover:bg-background text-foreground/80 hover:text-foreground shadow-md border border-border/80 cursor-move z-20 transition-all select-none ${
-                selected ? "opacity-100 ring-1 ring-border" : "opacity-0 group-hover:opacity-100"
+              onKeyDown={(e) => {
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  handleStepMove("up");
+                } else if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  handleStepMove("down");
+                }
+              }}
+              className={`absolute top-2 left-2 inline-flex items-center justify-center min-w-[36px] min-h-[36px] sm:min-w-[30px] sm:min-h-[30px] p-1.5 rounded-lg bg-[var(--overlay)] hover:bg-[var(--surface-secondary)] text-[var(--foreground)] shadow-md border border-[var(--border)] cursor-move touch-none z-20 transition-all select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                selected ? "opacity-100 ring-1 ring-primary/40" : "opacity-0 group-hover:opacity-100"
               }`}
-              title="Arrastrar para mover imagen"
+              title="Arrastrar para mover imagen (o usar ↑/↓ con teclado)"
               aria-label="Arrastrar para mover imagen"
               role="button"
               tabIndex={0}
             >
-              <Move className="w-3.5 h-3.5" />
+              <Move className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             </div>
 
-            {/* Tirador de redimensionamiento visual en esquina inferior derecha */}
+            {/* Tirador de redimensionamiento táctil y accesible en esquina inferior derecha */}
             {selected && (
               <>
                 <div
                   data-testid="image-resize-handle"
-                  onPointerDown={handleResizeStart}
-                  className="absolute -bottom-1.5 -right-1.5 w-3.5 h-3.5 bg-primary border-2 border-background rounded-full cursor-se-resize shadow-md hover:scale-125 transition-transform z-20"
-                  title="Arrastrar para redimensionar"
+                  role="slider"
+                  tabIndex={0}
                   aria-label="Arrastrar para redimensionar imagen"
-                />
+                  aria-valuemin={15}
+                  aria-valuemax={100}
+                  aria-valuenow={getCurrentWidthPercent()}
+                  aria-valuetext={`${getCurrentWidthPercent()}%`}
+                  onPointerDown={handleResizeStart}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowLeft" || e.key === "ArrowDown") {
+                      e.preventDefault();
+                      handleStepWidth(-5);
+                    } else if (e.key === "ArrowRight" || e.key === "ArrowUp") {
+                      e.preventDefault();
+                      handleStepWidth(5);
+                    }
+                  }}
+                  className="absolute -bottom-3 -right-3 sm:-bottom-2 sm:-right-2 w-8 h-8 sm:w-6 sm:h-6 flex items-center justify-center cursor-se-resize touch-none z-20 group/resize focus:outline-none"
+                  title="Arrastrar para redimensionar (o ←/→ con teclado)"
+                >
+                  <span className="w-4 h-4 sm:w-3.5 sm:h-3.5 bg-primary border-2 border-[var(--overlay)] rounded-full shadow-md group-hover/resize:scale-125 group-focus-visible/resize:ring-2 group-focus-visible/resize:ring-primary transition-transform" />
+                </div>
 
                 {/* Badge flotante dinámico con el porcentaje en tiempo real durante el resize */}
                 {isResizing && resizePreviewPct !== null && (
                   <div
                     data-testid="image-resize-badge"
-                    className="pointer-events-none absolute -bottom-8 right-0 z-30 px-2 py-0.5 rounded-md bg-foreground/90 text-background text-[11px] font-bold shadow-lg backdrop-blur-xs select-none tabular-nums animate-in fade-in zoom-in-95 duration-100 flex items-center gap-1 border border-background/20"
+                    className="pointer-events-none absolute -bottom-9 right-0 z-30 px-2 py-0.5 rounded-md bg-[var(--foreground)] text-[var(--overlay)] text-[11px] font-bold shadow-lg select-none tabular-nums flex items-center gap-1 border border-[var(--border)]"
                   >
                     <span>{resizePreviewPct}%</span>
                   </div>
@@ -1766,7 +2171,7 @@ export function DocumentImageView({
 
       {/* 5. Pie de foto / Leyenda editorial (<figcaption>) */}
       {(caption || isEditingCaption) && !isError && (
-        <figcaption className="mt-2 text-center text-xs text-muted-foreground italic select-text">
+        <figcaption className="mt-2 text-center text-xs text-[var(--muted)] italic select-text">
           {isEditingCaption ? (
             <div className="inline-flex items-center gap-1 max-w-sm mx-auto">
               <input
@@ -1784,7 +2189,7 @@ export function DocumentImageView({
                 }}
                 onBlur={handleSaveCaption}
                 placeholder="Escribe el pie de foto..."
-                className="px-2 py-0.5 text-xs text-center border-b border-input bg-transparent focus:outline-none focus:border-primary w-full"
+                className="px-2 py-1 text-xs text-center border-b border-[var(--border)] bg-transparent text-[var(--foreground)] focus:outline-none focus:border-primary w-full"
                 autoFocus
               />
               <button
@@ -1793,17 +2198,21 @@ export function DocumentImageView({
                   e.preventDefault();
                   handleSaveCaption();
                 }}
-                className="p-1 hover:text-foreground text-primary"
+                className="p-1.5 hover:text-[var(--foreground)] text-primary cursor-pointer"
                 title="Confirmar pie de foto"
+                aria-label="Confirmar pie de foto"
               >
                 <Check className="w-3.5 h-3.5" />
               </button>
             </div>
           ) : (
             <span
+              onClick={() => {
+                if (selected) setIsEditingCaption(true);
+              }}
               onDoubleClick={() => setIsEditingCaption(true)}
-              className="cursor-pointer hover:underline underline-offset-2 decoration-muted-foreground/50"
-              title="Doble clic para editar pie de foto"
+              className="cursor-pointer hover:underline underline-offset-2 decoration-[var(--muted)]/50"
+              title="Toca cuando esté seleccionada o haz doble clic para editar el pie de foto"
             >
               {caption}
             </span>

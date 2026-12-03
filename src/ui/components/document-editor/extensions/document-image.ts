@@ -11,6 +11,7 @@ import {
   type DocumentImageAttrs,
   type DocumentImageLayout,
   DOCUMENT_IMAGE_LAYOUTS,
+  DOCUMENT_IMAGE_TEXT_WRAPS,
   isValidPersistentImageSrc,
   isValidDisplayImageSrc,
 } from "../types/document-schema";
@@ -18,6 +19,7 @@ import {
   clampFocalPercent,
   normalizeDocumentImageFrameRatio,
   normalizeDocumentImageRadius,
+  normalizeDocumentImageTextWrap,
   parseGalleryImageFit,
   isDefaultDocumentImagePresentation,
 } from "../utils/gallery-image-presentation";
@@ -29,6 +31,7 @@ export interface DocumentImageOptions {
 }
 
 const VALID_LAYOUT_SET = new Set<string>(DOCUMENT_IMAGE_LAYOUTS);
+const VALID_TEXT_WRAP_SET = new Set<string>(DOCUMENT_IMAGE_TEXT_WRAPS);
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -137,7 +140,25 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
   },
 
   addNodeView() {
-    return ReactNodeViewRenderer(DocumentImageView);
+    return ReactNodeViewRenderer(DocumentImageView, {
+      stopEvent: ({ event }) => {
+        const rawTarget = event.target as
+          | (Element & { parentElement?: Element | null })
+          | { parentElement?: Element | null }
+          | null;
+        if (!rawTarget) return false;
+        const el =
+          rawTarget instanceof Element
+            ? rawTarget
+            : rawTarget.parentElement ?? null;
+        if (!el || typeof el.closest !== "function") return false;
+        return Boolean(
+          el.closest(
+            'button, input, textarea, select, label, figcaption, [role="dialog"], [data-testid="document-image-toolbar"], [data-testid="image-framing-popover"], [data-testid="image-move-handle"], [data-testid="image-resize-handle"]',
+          ),
+        );
+      },
+    });
   },
 
   addAttributes() {
@@ -234,11 +255,23 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
             return dataLayout;
           }
           const className = element.className || "";
-          if (className.includes("doc-image--float-left")) return "float-left";
-          if (className.includes("doc-image--float-right")) return "float-right";
+          if (className.includes("doc-image--float-left") || className.includes("doc-image--align-left")) return "float-left";
+          if (className.includes("doc-image--float-right") || className.includes("doc-image--align-right")) return "float-right";
           if (className.includes("doc-image--full-width")) return "full-width";
           if (className.includes("doc-image--block-center")) return "block-center";
           return "block-center";
+        },
+      },
+      textWrap: {
+        default: "wrap",
+        parseHTML: (element: HTMLElement) => {
+          const dataWrap = element.getAttribute("data-text-wrap");
+          if (dataWrap) {
+            return normalizeDocumentImageTextWrap(dataWrap);
+          }
+          const className = element.className || "";
+          if (className.includes("doc-image--wrap-below")) return "below";
+          return "wrap";
         },
       },
       radius: {
@@ -336,6 +369,7 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
       height = null,
       assetId = null,
       layout = "block-center",
+      textWrap = "wrap",
       radius = null,
       fit = "cover",
       positionX = 50,
@@ -344,6 +378,7 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
     } = node.attrs as DocumentImageAttrs;
 
     const resolvedLayout = layout && VALID_LAYOUT_SET.has(layout) ? layout : "block-center";
+    const resolvedTextWrap = normalizeDocumentImageTextWrap(textWrap);
     const resolvedRadius = normalizeDocumentImageRadius(radius);
     const resolvedFit = parseGalleryImageFit(fit);
     const resolvedPosX = clampFocalPercent(positionX, 50);
@@ -356,11 +391,22 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
       frameRatio: resolvedFrameRatio,
     });
 
+    const layoutClass =
+      resolvedTextWrap === "below" && resolvedLayout === "float-left"
+        ? "doc-image--align-left doc-image--wrap-below"
+        : resolvedTextWrap === "below" && resolvedLayout === "float-right"
+          ? "doc-image--align-right doc-image--wrap-below"
+          : `doc-image--${resolvedLayout}${resolvedTextWrap === "below" ? " doc-image--wrap-below" : ""}`;
+
     const figureAttrs: Record<string, string> = {
-      class: `doc-image doc-image--${resolvedLayout}`,
+      class: `doc-image ${layoutClass}`,
       "data-node": "documentImage",
       "data-layout": resolvedLayout,
     };
+
+    if (resolvedTextWrap === "below") {
+      figureAttrs["data-text-wrap"] = "below";
+    }
 
     if (assetId) {
       figureAttrs["data-asset-id"] = String(assetId);
@@ -442,6 +488,7 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
             width: attrs.width ?? null,
             height: attrs.height ?? null,
             layout: resolvedLayout,
+            textWrap: normalizeDocumentImageTextWrap(attrs.textWrap),
             radius: normalizeDocumentImageRadius(attrs.radius),
             fit: parseGalleryImageFit(attrs.fit),
             positionX: clampFocalPercent(attrs.positionX, 50),
@@ -553,6 +600,10 @@ export const DocumentImageExtension = Node.create<DocumentImageOptions>({
           }
 
           if (attrs.layout !== undefined && attrs.layout !== null && !VALID_LAYOUT_SET.has(attrs.layout)) {
+            return false;
+          }
+
+          if (attrs.textWrap !== undefined && attrs.textWrap !== null && !VALID_TEXT_WRAP_SET.has(attrs.textWrap)) {
             return false;
           }
 

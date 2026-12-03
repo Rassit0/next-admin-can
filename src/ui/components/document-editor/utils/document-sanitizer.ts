@@ -105,6 +105,7 @@ const SAFE_EDITORIAL_DATA_ATTRS = [
   "data-ratio",
   "data-gap",
   "data-layout",
+  "data-text-wrap",
   "data-mosaic-variant",
   "data-asset-id",
   "data-width",

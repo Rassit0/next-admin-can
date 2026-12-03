@@ -130,6 +130,7 @@ export type ImageBlockProps = {
   verticalAlignment?: string;
   radius?: string;
   layout?: "block-center" | "full-width" | "float-left" | "float-right" | string;
+  textWrap?: "wrap" | "below" | string;
 };
 
 export const ImageBlock = ({
@@ -141,9 +142,14 @@ export const ImageBlock = ({
   verticalAlignment,
   radius,
   layout,
+  textWrap: propTextWrap,
 }: ImageBlockProps) => {
   const parsedPresentation =
     parseImagePresentationFromVerticalAlignment(verticalAlignment);
+  const textWrap =
+    propTextWrap === "below" || parsedPresentation.textWrap === "below"
+      ? "below"
+      : "wrap";
   const frameAspectClass = getDocumentImageFrameAspectClass(
     parsedPresentation.frameRatio,
   );
@@ -164,8 +170,9 @@ export const ImageBlock = ({
       !isFloatLeft &&
       !isFloatRight &&
       (parsedPresentation.isFullWidth || size === "100%"));
+  const isSideAligned = isFloatLeft || isFloatRight;
   const resolvedRadius =
-    radius || (isFloatLeft || isFloatRight ? "12px" : "16px");
+    radius || (isSideAligned ? "12px" : "16px");
   const resolvedWidth = isFullWidth ? "100%" : size || "100%";
 
   const renderFramedImg = (isFloating: boolean) => {
@@ -203,9 +210,9 @@ export const ImageBlock = ({
     if (frameAspectClass) {
       return (
         <div
-          className={`relative block overflow-hidden shadow-sm max-w-full ${frameAspectClass} ${visualStyles.frameClassName}`}
+          className={`relative block overflow-hidden shadow-sm w-full max-w-full ${frameAspectClass} ${visualStyles.frameClassName}`}
           style={{
-            width: isFloating ? "100%" : resolvedWidth,
+            width: "100%",
             maxWidth: "100%",
             aspectRatio: parsedPresentation.frameRatio,
             borderRadius: resolvedRadius,
@@ -228,10 +235,10 @@ export const ImageBlock = ({
       <img
         src={url}
         alt={alt || ""}
-        className={`${isFloating ? "w-full" : ""} h-auto shadow-sm transition-shadow ${visualStyles.imgClassName}`}
+        className={`${isFloating ? "w-full" : "w-full mx-auto"} h-auto shadow-sm transition-shadow ${visualStyles.imgClassName}`}
         style={{
           ...visualStyles.imgStyle,
-          ...(isFloating ? {} : { width: resolvedWidth, maxWidth: "100%" }),
+          maxWidth: "100%",
           borderRadius: resolvedRadius,
         }}
       />
@@ -239,7 +246,12 @@ export const ImageBlock = ({
   };
 
   if (isFloatLeft || isFloatRight) {
-    const floatClasses = isFloatLeft
+    const isBelow = textWrap === "below";
+    const floatClasses = isBelow
+      ? isFloatLeft
+        ? "doc-image doc-image--align-left doc-image--wrap-below float-none clear-both block ml-0 mr-auto my-6 max-w-full"
+        : "doc-image doc-image--align-right doc-image--wrap-below float-none clear-both block ml-auto mr-0 my-6 max-w-full"
+      : isFloatLeft
       ? "doc-image doc-image--float-left float-left mr-6 mb-4 my-2 max-w-full sm:max-w-[50%]"
       : "doc-image doc-image--float-right float-right ml-6 mb-4 my-2 max-w-full sm:max-w-[50%]";
 
@@ -248,9 +260,23 @@ export const ImageBlock = ({
         className={`${floatClasses} relative group select-none`}
         data-node="documentImage"
         data-layout={isFloatLeft ? "float-left" : "float-right"}
+        data-text-wrap={textWrap}
         style={{
-          width: size && size !== "100%" ? size : "340px",
+          width: isBelow
+            ? size || "340px"
+            : size && size !== "100%"
+            ? size
+            : "340px",
           maxWidth: "100%",
+          ...(isBelow
+            ? {
+                float: "none" as const,
+                clear: "both" as const,
+                display: "block",
+                marginLeft: isFloatLeft ? "0px" : "auto",
+                marginRight: isFloatLeft ? "auto" : "0px",
+              }
+            : {}),
         }}
       >
         {renderFramedImg(true)}
@@ -265,13 +291,14 @@ export const ImageBlock = ({
 
   return (
     <figure
-      className={`doc-image ${
+      className={`doc-image ${textWrap === "below" ? "doc-image--wrap-below " : ""}${
         isFullWidth
           ? "doc-image--full-width w-full my-8"
           : "doc-image--block-center mx-auto my-6"
       } flex flex-col items-center justify-center clear-both`}
       data-node="documentImage"
       data-layout={isFullWidth ? "full-width" : "block-center"}
+      data-text-wrap={textWrap}
       style={{
         margin: "24px auto",
         width: resolvedWidth,
@@ -281,10 +308,7 @@ export const ImageBlock = ({
     >
       {renderFramedImg(false)}
       {caption && (
-        <figcaption
-          className="doc-image-caption mt-2 text-center text-sm text-muted-foreground italic leading-normal"
-          style={{ width: resolvedWidth }}
-        >
+        <figcaption className="doc-image-caption mt-2 w-full text-center text-sm text-muted-foreground italic leading-normal">
           {caption}
         </figcaption>
       )}

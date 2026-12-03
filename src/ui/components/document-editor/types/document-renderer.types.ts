@@ -9,6 +9,7 @@ import type {
   DocumentJSON,
   DocumentImageLayout,
   DocumentImageFrameRatio,
+  DocumentImageTextWrap,
   EditorialColumnsRatio,
   EditorialColumnsGap,
   EditorialGalleryLayout,
@@ -121,6 +122,7 @@ export interface NormalizedImageAttrs {
   alt?: string | null;
   caption?: string | null;
   layout: DocumentImageLayout;
+  textWrap?: DocumentImageTextWrap;
   width?: string | number | null;
   height?: string | number | null;
   radius?: string | null;

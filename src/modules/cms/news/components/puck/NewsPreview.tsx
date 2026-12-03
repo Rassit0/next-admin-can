@@ -164,6 +164,7 @@ export function NewsPreview({
           style={getContainerStyles()}
           className="transition-all duration-300 relative light"
           data-theme="light"
+          data-preview-viewport={viewport}
         >
           <div className="font-sans antialiased bg-transparent text-foreground">
             <NewsDetail

@@ -23,6 +23,7 @@ import {
   getDocumentImageFrameAspectClass,
   getGalleryImageVisualStyles,
   normalizeDocumentImageFrameRatio,
+  normalizeDocumentImageTextWrap,
 } from "../utils/gallery-image-presentation";
 import { sanitizeSafeImageSrc } from "../utils/document-sanitizer";
 import { cn } from "@/lib/utils";
@@ -202,6 +203,7 @@ function renderImage(
   onImageClick?: (src: string, alt?: string, caption?: string) => void,
 ) {
   const layout = node.attrs?.layout || "block-center";
+  const textWrap = normalizeDocumentImageTextWrap(node.attrs?.textWrap);
   const safeSrc = sanitizeSafeImageSrc(node.attrs?.src);
   const safeWidth = getSafeCssLength(node.attrs?.width);
   const safeRadius = getSafeCssLength(node.attrs?.radius);
@@ -218,8 +220,11 @@ function renderImage(
   const isFloatLeft = layout === "float-left";
   const isFloatRight = layout === "float-right";
   const isFullWidth = layout === "full-width";
+  const isSideAligned = isFloatLeft || isFloatRight;
+  const isFloatingWrap = isSideAligned && textWrap === "wrap";
+  const isSideBelow = isSideAligned && textWrap === "below";
   const resolvedRadius =
-    safeRadius || (isFloatLeft || isFloatRight ? "12px" : "16px");
+    safeRadius || (isSideAligned ? "12px" : "16px");
   const resolvedBlockWidth = isFullWidth ? "100%" : safeWidth || "100%";
 
   const renderInteractiveImage = (isFloating: boolean) => {
@@ -270,12 +275,12 @@ function renderImage(
       return (
         <div
           className={cn(
-            "relative block overflow-hidden shadow-sm max-w-full",
+            "relative block overflow-hidden shadow-sm w-full max-w-full",
             frameAspectClass,
             visualStyles.frameClassName,
           )}
           style={{
-            width: isFloating ? "100%" : resolvedBlockWidth,
+            width: "100%",
             maxWidth: "100%",
             aspectRatio: frameRatio,
             borderRadius: resolvedRadius,
@@ -305,26 +310,21 @@ function renderImage(
         className={cn(
           isFloating
             ? "w-full h-auto shadow-sm transition-transform duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-neon"
-            : "h-auto shadow-sm max-w-full transition-transform duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-neon",
+            : "w-full mx-auto h-auto shadow-sm max-w-full transition-transform duration-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-neon",
           visualStyles.imgClassName,
           isContainMode && "bg-muted/30",
           onImageClick && "cursor-pointer hover:scale-[1.01]",
         )}
         style={{
           ...visualStyles.imgStyle,
-          ...(isFloating
-            ? {}
-            : {
-                width: resolvedBlockWidth,
-                maxWidth: "100%",
-              }),
+          maxWidth: "100%",
           borderRadius: resolvedRadius,
         }}
       />
     );
   };
 
-  if (isFloatLeft || isFloatRight) {
+  if (isFloatingWrap) {
     const floatClasses = isFloatLeft
       ? "doc-image doc-image--float-left float-none sm:float-left sm:mr-6 mb-4 my-2 max-w-full sm:max-w-[50%]"
       : "doc-image doc-image--float-right float-none sm:float-right sm:ml-6 mb-4 my-2 max-w-full sm:max-w-[50%]";
@@ -335,6 +335,7 @@ function renderImage(
         id={node.id}
         data-node="documentImage"
         data-layout={layout}
+        data-text-wrap="wrap"
         data-asset-id={node.attrs?.assetId || undefined}
         data-radius={safeRadius || undefined}
         data-fit={visualStyles.presentation.fit}
@@ -357,12 +358,52 @@ function renderImage(
     );
   }
 
+  if (isSideBelow) {
+    const sideBelowClasses = isFloatLeft
+      ? "doc-image doc-image--align-left doc-image--wrap-below float-none clear-both block ml-0 mr-auto my-6 max-w-full"
+      : "doc-image doc-image--align-right doc-image--wrap-below float-none clear-both block ml-auto mr-0 my-6 max-w-full";
+
+    return (
+      <figure
+        key={node.id}
+        id={node.id}
+        data-node="documentImage"
+        data-layout={layout}
+        data-text-wrap="below"
+        data-asset-id={node.attrs?.assetId || undefined}
+        data-radius={safeRadius || undefined}
+        data-fit={visualStyles.presentation.fit}
+        data-position-x={visualStyles.presentation.positionX}
+        data-position-y={visualStyles.presentation.positionY}
+        data-frame-ratio={frameRatio}
+        className={cn("editorial-figure relative group", sideBelowClasses, customClassName)}
+        style={{
+          width: safeWidth || "340px",
+          maxWidth: "100%",
+          float: "none",
+          clear: "both",
+          display: "block",
+          marginLeft: isFloatLeft ? "0px" : "auto",
+          marginRight: isFloatLeft ? "auto" : "0px",
+        }}
+      >
+        {renderInteractiveImage(true)}
+        {node.attrs?.caption && (
+          <figcaption className="doc-image-caption mt-2 text-center text-xs text-muted-foreground italic leading-normal">
+            {node.attrs.caption}
+          </figcaption>
+        )}
+      </figure>
+    );
+  }
+
   return (
     <figure
       key={node.id}
       id={node.id}
       data-node="documentImage"
       data-layout={isFullWidth ? "full-width" : "block-center"}
+      data-text-wrap={textWrap}
       data-asset-id={node.attrs?.assetId || undefined}
       data-radius={safeRadius || undefined}
       data-fit={visualStyles.presentation.fit}
@@ -371,6 +412,7 @@ function renderImage(
       data-frame-ratio={frameRatio}
       className={cn(
         "editorial-figure doc-image flex flex-col items-center justify-center clear-both relative group",
+        textWrap === "below" && "doc-image--wrap-below",
         isFullWidth
           ? "doc-image--full-width w-full my-8"
           : "doc-image--block-center mx-auto my-6 max-w-3xl",
@@ -383,10 +425,7 @@ function renderImage(
     >
       {renderInteractiveImage(false)}
       {node.attrs?.caption && (
-        <figcaption
-          className="doc-image-caption mt-2 text-center text-xs sm:text-sm italic text-muted-foreground leading-normal"
-          style={{ width: resolvedBlockWidth }}
-        >
+        <figcaption className="doc-image-caption mt-2 w-full text-center text-xs sm:text-sm italic text-muted-foreground leading-normal">
           {node.attrs.caption}
         </figcaption>
       )}

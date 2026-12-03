@@ -634,6 +634,32 @@
   clear: both;
 }
 
+/* Fase 5.4: Ajuste independiente "Debajo de imagen" (anula float preservando alineación lateral) */
+.doc-image--wrap-below,
+.doc-image--align-left,
+.doc-image--align-right,
+.doc-image[data-text-wrap="below"] {
+  float: none !important;
+  clear: both !important;
+  display: block;
+  margin-top: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.doc-image--align-left,
+.doc-image--float-left.doc-image--wrap-below,
+.doc-image--float-left[data-text-wrap="below"] {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+.doc-image--align-right,
+.doc-image--float-right.doc-image--wrap-below,
+.doc-image--float-right[data-text-wrap="below"] {
+  margin-left: auto;
+  margin-right: 0;
+}
+
 .doc-image-caption {
   margin-top: 0.5rem;
   text-align: center;
@@ -655,10 +681,12 @@
   clear: both;
 }
 
-/* Colapso responsive en móvil (< 640px) para preservar legibilidad editorial */
+/* Colapso responsive en móvil (< 640px) y en simulador móvil de vista previa */
 @media (max-width: 639px) {
   .doc-image--float-left,
-  .doc-image--float-right {
+  .doc-image--float-right,
+  .doc-image--align-left,
+  .doc-image--align-right {
     float: none !important;
     display: block !important;
     margin-left: auto !important;
@@ -668,6 +696,20 @@
     width: 100% !important;
     max-width: 100% !important;
   }
+}
+
+[data-preview-viewport="mobile"] .doc-image--float-left,
+[data-preview-viewport="mobile"] .doc-image--float-right,
+[data-preview-viewport="mobile"] .doc-image--align-left,
+[data-preview-viewport="mobile"] .doc-image--align-right {
+  float: none !important;
+  display: block !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  margin-top: 1.5rem !important;
+  margin-bottom: 1.5rem !important;
+  width: 100% !important;
+  max-width: 100% !important;
 }
 
 /* ============================================================================
@@ -829,5 +871,36 @@
 
   .editorial-gallery--strip .editorial-gallery__items {
     -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* ============================================================================
+ * FASE 5.3: ERGONOMÍA TÁCTIL Y ACCESIBILIDAD (REDUCED MOTION + MÓVIL)
+ * ============================================================================ */
+
+@media (max-width: 639px) {
+  .document-workbench {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+    padding-top: 1rem;
+    padding-bottom: 1.5rem;
+  }
+
+  .document-canvas-sheet {
+    min-height: 460px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .document-editor-root,
+  .document-editor-root *,
+  .document-bubble-menu-portal,
+  .document-bubble-menu-portal *,
+  .editorial-gallery *,
+  .editorial-columns-wrapper * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

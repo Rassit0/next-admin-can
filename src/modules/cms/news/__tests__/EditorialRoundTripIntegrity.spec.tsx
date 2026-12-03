@@ -1083,4 +1083,170 @@ describe("Fase 5.1 — Integridad Editorial Round-Trip (Contrato Real Backend)",
       expect(quotes[1].querySelector("footer")).toBeNull();
     });
   });
+
+  // ==========================================================================
+  // 6. FASE 5.4 — CONTROL INDEPENDIENTE DE AJUSTE DE TEXTO EN IMÁGENES
+  // ==========================================================================
+  describe("Fase 5.4 — Persistencia round-trip de alineación + ajuste de texto independiente", () => {
+    it("conserva izquierda + Debajo de imagen y derecha + Rodear imagen tras guardar, pasar por backend y recuperar", () => {
+      const doc: DocumentJSON = {
+        schemaVersion: 1,
+        schemaType: "gestion360/document",
+        createdAt: "2026-12-02T00:00:00.000Z",
+        updatedAt: "2026-12-02T00:00:00.000Z",
+        doc: {
+          type: "doc",
+          content: [
+            {
+              type: "documentImage",
+              attrs: {
+                src: "https://cdn.can.org/izq-debajo.jpg",
+                assetId: "asset-izq-below",
+                alt: "Imagen izquierda debajo",
+                caption: "Sin texto al costado",
+                layout: "float-left",
+                textWrap: "below",
+                width: "50%",
+                radius: "16px",
+                fit: "cover",
+                positionX: 40,
+                positionY: 30,
+                frameRatio: "4/3",
+              },
+            },
+            {
+              type: "paragraph",
+              content: [{ type: "text", text: "Este párrafo debe iniciar debajo de la primera imagen." }],
+            },
+            {
+              type: "documentImage",
+              attrs: {
+                src: "https://cdn.can.org/der-rodear.jpg",
+                assetId: "asset-der-wrap",
+                alt: "Imagen derecha rodear",
+                caption: "Con texto a la izquierda",
+                layout: "float-right",
+                textWrap: "wrap",
+                width: "40%",
+                radius: "8px",
+              },
+            },
+            {
+              type: "paragraph",
+              content: [{ type: "text", text: "Este párrafo rodea por el costado izquierdo a la segunda imagen." }],
+            },
+          ],
+        },
+      };
+
+      // 1. Serialización hacia payload backend
+      const payload = documentEditorToNewsPayload({ json: doc, html: "" });
+      const imgBlocks = payload.structuredContent.content.filter((b) => b.type === "Image");
+      expect(imgBlocks).toHaveLength(2);
+
+      // Imagen 1: izquierda + below + encuadre 4/3
+      expect(imgBlocks[0].props).toMatchObject({
+        assetId: "asset-izq-below",
+        alignment: "flex-start",
+        size: "50%",
+        radius: "16px",
+        verticalAlignment: "wrap:below|frame:cover:40:30:4/3",
+      });
+
+      // Imagen 2: derecha + wrap (default histórico, sin token extra en verticalAlignment)
+      expect(imgBlocks[1].props).toMatchObject({
+        assetId: "asset-der-wrap",
+        alignment: "flex-end",
+        size: "40%",
+        radius: "8px",
+      });
+      expect(imgBlocks[1].props?.verticalAlignment).toBeUndefined();
+
+      // 2. Persistencia simulando el validador estricto real de nest-gestion360
+      const persisted = simulateBackendPersistAndReload(payload.structuredContent, {
+        "asset-izq-below": "https://cdn.can.org/izq-debajo.jpg",
+        "asset-der-wrap": "https://cdn.can.org/der-rodear.jpg",
+      });
+
+      // 3. Recarga en DocumentEditor real
+      const reloaded = newsToDocumentEditorContent({ structuredContent: persisted });
+      const editor = new Editor({
+        extensions: [Document, Paragraph, Text, DocumentImageExtension],
+        content: reloaded.initialContent as string,
+      });
+
+      const imgNodes: Array<Record<string, unknown>> = [];
+      editor.state.doc.descendants((n) => {
+        if (n.type.name === "documentImage") {
+          imgNodes.push(n.attrs as Record<string, unknown>);
+        }
+        return true;
+      });
+      expect(imgNodes).toHaveLength(2);
+      expect(imgNodes[0]).toMatchObject({
+        assetId: "asset-izq-below",
+        layout: "float-left",
+        textWrap: "below",
+        width: "50%",
+        radius: "16px",
+        frameRatio: "4/3",
+        positionX: 40,
+        positionY: 30,
+      });
+      expect(imgNodes[1]).toMatchObject({
+        assetId: "asset-der-wrap",
+        layout: "float-right",
+        textWrap: "wrap",
+        width: "40%",
+        radius: "8px",
+      });
+      editor.destroy();
+
+      // 4. Renderizado final en vista previa / portal público (DocumentRenderer)
+      const tree = normalizeDocumentSource({ structuredContent: persisted });
+      const { container } = render(<DocumentRenderer tree={tree} />);
+      const figures = container.querySelectorAll('figure[data-node="documentImage"]');
+      expect(figures).toHaveLength(2);
+
+      // Primera imagen: izquierda + debajo (NO flota, clear-both, ml-0 mr-auto)
+      expect(figures[0]).toHaveAttribute("data-layout", "float-left");
+      expect(figures[0]).toHaveAttribute("data-text-wrap", "below");
+      expect(figures[0].className).toContain("doc-image--wrap-below");
+      expect(figures[0].className).toContain("clear-both");
+      expect(figures[0].className).toContain("ml-0 mr-auto");
+
+      // Segunda imagen: derecha + rodear (flota a la derecha)
+      expect(figures[1]).toHaveAttribute("data-layout", "float-right");
+      expect(figures[1]).toHaveAttribute("data-text-wrap", "wrap");
+      expect(figures[1].className).toContain("sm:float-right");
+      expect(figures[1].className).not.toContain("doc-image--wrap-below");
+    });
+
+    it("mantiene compatibilidad total con noticias históricas sin atributo textWrap (default 'wrap')", () => {
+      const historicalStructured: NormalizedStructuredContent = {
+        root: {},
+        content: [
+          {
+            type: "Image",
+            props: {
+              id: "legacy-img-1",
+              assetId: "asset-legacy-1",
+              url: "https://cdn.can.org/legacy.jpg",
+              alt: "Noticia histórica",
+              alignment: "flex-start",
+              size: "45%",
+            },
+          },
+        ],
+      };
+
+      const tree = normalizeDocumentSource({ structuredContent: historicalStructured });
+      const { container } = render(<DocumentRenderer tree={tree} />);
+      const figure = container.querySelector('figure[data-node="documentImage"]') as HTMLElement;
+      expect(figure).toHaveAttribute("data-layout", "float-left");
+      expect(figure).toHaveAttribute("data-text-wrap", "wrap");
+      expect(figure.className).toContain("sm:float-left");
+      expect(figure.className).not.toContain("doc-image--wrap-below");
+    });
+  });
 });
