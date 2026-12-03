@@ -28,6 +28,7 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileName, DocumentFeatures> = 
     bubbleMenu: false,
     columns: false,
     gallery: false,
+    video: false,
   },
   compact: {
     headings: [2, 3],
@@ -53,6 +54,7 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileName, DocumentFeatures> = 
     bubbleMenu: true,
     columns: false,
     gallery: false,
+    video: false,
   },
   document: {
     headings: [1, 2, 3, 4, 5, 6],
@@ -78,6 +80,7 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileName, DocumentFeatures> = 
     bubbleMenu: true,
     columns: true,
     gallery: true,
+    video: true,
   },
   news: {
     headings: [1, 2, 3, 4, 5, 6],
@@ -103,6 +106,7 @@ export const DOCUMENT_PROFILES: Record<DocumentProfileName, DocumentFeatures> = 
     bubbleMenu: true,
     columns: true,
     gallery: true,
+    video: true,
   },
 };
 

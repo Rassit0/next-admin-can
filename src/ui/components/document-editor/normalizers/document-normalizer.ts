@@ -16,6 +16,7 @@ import type {
   DocumentImageNode,
   EditorialColumnsNode,
   EditorialGalleryNode,
+  EditorialVideoNode,
   EditorialColumnsRatio,
   EditorialColumnsGap,
   EditorialGalleryLayout,
@@ -56,6 +57,10 @@ import type {
   StructuredBlock,
 } from "@/modules/cms/news/adapters/document-news-adapter";
 import { sanitizeDocumentHtml } from "../utils/document-sanitizer";
+import {
+  resolveEditorialVideoFromAttrs,
+  sanitizeEditorialVideoCaption,
+} from "../utils/editorial-video";
 
 // ============================================================================
 // 1. GENERADOR DETERMINISTA DE IDENTIFICADORES
@@ -492,6 +497,42 @@ function convertDocumentJSONToNodes(
             gap,
             images,
             totalImagesCount: rawImages.length,
+          },
+        });
+        break;
+      }
+
+      case "editorialVideo": {
+        const videoNode = node as EditorialVideoNode;
+        const resolved = resolveEditorialVideoFromAttrs({
+          provider: videoNode.attrs?.provider,
+          videoId: videoNode.attrs?.videoId,
+          url: videoNode.attrs?.url,
+          aspectRatio: videoNode.attrs?.aspectRatio,
+        });
+
+        if (!resolved) {
+          diagnostics.push({
+            code: "INVALID_VIDEO_NODE",
+            level: "warning",
+            message: "Nodo editorialVideo omitido por URL o identificador de video no válido.",
+            path: path.join("."),
+          });
+          break;
+        }
+
+        const caption = sanitizeEditorialVideoCaption(videoNode.attrs?.caption);
+
+        result.push({
+          type: "video",
+          id: createDeterministicId("video", path),
+          attrs: {
+            provider: resolved.provider,
+            videoId: resolved.videoId,
+            url: resolved.canonicalUrl,
+            embedUrl: resolved.embedUrl,
+            caption,
+            aspectRatio: resolved.aspectRatio,
           },
         });
         break;
@@ -1446,6 +1487,72 @@ function processParsedHtmlElements(
       continue;
     }
 
+    // 2.5. Video editorial (.editorial-video o data-node="editorialVideo")
+    if (
+      tagName === "div" &&
+      (attribs["data-node"] === "editorialVideo" ||
+        attribs.class?.includes("editorial-video"))
+    ) {
+      let linkHref = "";
+      let captionText: string | null = attribs["data-caption"] || null;
+
+      const findVideoMeta = (nodesToWalk: Array<ParsedHtmlElement | string>) => {
+        for (const ch of nodesToWalk) {
+          if (typeof ch === "string") continue;
+          if (ch.tagName === "a" && ch.attribs?.href && !linkHref) {
+            if (
+              !ch.attribs.class ||
+              ch.attribs.class.includes("editorial-video__link")
+            ) {
+              linkHref = ch.attribs.href;
+            }
+          } else if (
+            (ch.tagName === "p" || ch.tagName === "figcaption") &&
+            (ch.attribs?.class?.includes("editorial-video__caption") ||
+              ch.tagName === "figcaption") &&
+            !captionText
+          ) {
+            captionText = extractTextFromParsedElement(ch).trim() || null;
+          }
+          if (ch.children.length > 0) {
+            findVideoMeta(ch.children);
+          }
+        }
+      };
+      findVideoMeta(item.children);
+
+      const resolved = resolveEditorialVideoFromAttrs({
+        provider: attribs["data-provider"],
+        videoId: attribs["data-video-id"],
+        url: linkHref || attribs["data-url"],
+        aspectRatio: attribs["data-aspect-ratio"],
+      });
+
+      if (resolved) {
+        result.push({
+          type: "video",
+          id: createDeterministicId("video", path),
+          attrs: {
+            provider: resolved.provider,
+            videoId: resolved.videoId,
+            url: resolved.canonicalUrl,
+            embedUrl: resolved.embedUrl,
+            caption: sanitizeEditorialVideoCaption(captionText),
+            aspectRatio: resolved.aspectRatio,
+          },
+        });
+        continue;
+      }
+
+      diagnostics.push({
+        code: "INVALID_VIDEO_HTML",
+        level: "warning",
+        message: "Bloque HTML editorial-video ignorado por enlace de video no válido.",
+        path: path.join("."),
+      });
+      continue;
+    }
+
     // 3. Imagen documental (<figure class="doc-image"> o <img>)
     if (
       tagName === "figure" &&
@@ -2005,6 +2112,10 @@ function extractPlainTextFromNodes(nodes: NormalizedBlockNode[]): string {
         if (node.attrs.caption) parts.push(node.attrs.caption);
         break;
       }
+      case "video": {
+        if (node.attrs.caption) parts.push(node.attrs.caption);
+        break;
+      }
       case "unsupported": {
         if (node.attrs.recoverableText) parts.push(node.attrs.recoverableText);
         break;
@@ -2026,6 +2137,7 @@ function calculateDocumentMetadata(
 
   let hasImages = false;
   let hasGalleries = false;
+  let hasVideos = false;
   let hasColumns = false;
   let hasTables = false;
 
@@ -2036,6 +2148,7 @@ function calculateDocumentMetadata(
         hasImages = true;
         hasGalleries = true;
       }
+      if (item.type === "video") hasVideos = true;
       if (item.type === "columns") {
         hasColumns = true;
         for (const col of item.columns) inspectFlags(col.content);
@@ -2056,6 +2169,7 @@ function calculateDocumentMetadata(
     readingTimeMinutes,
     hasImages,
     hasGalleries,
+    hasVideos,
     hasColumns,
     hasTables,
   };

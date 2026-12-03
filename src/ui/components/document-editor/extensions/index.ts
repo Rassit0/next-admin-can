@@ -47,6 +47,7 @@ import {
 } from "./editorial-columns";
 import { EditorialGalleryExtension } from "./editorial-gallery";
 import { EditorialBlockquoteExtension } from "./editorial-blockquote";
+import { EditorialVideoExtension } from "./editorial-video";
 import {
   LivePreviewExtension,
   type FormatPreviewSpec,
@@ -259,6 +260,11 @@ export function createDocumentExtensions({
     extensions.push(EditorialGalleryExtension);
   }
 
+  // Fase 5.5: Soporte de bloques editoriales de video (YouTube)
+  if (features.video) {
+    extensions.push(EditorialVideoExtension);
+  }
+
   // Soporte de Live Preview de formatos efímeros (Decorations)
   extensions.push(LivePreviewExtension);
 
@@ -286,6 +292,7 @@ export {
   EditorialColumnExtension,
   EditorialGalleryExtension,
   EditorialBlockquoteExtension,
+  EditorialVideoExtension,
   Blockquote,
   HorizontalRule,
   Link,

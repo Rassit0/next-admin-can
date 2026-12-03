@@ -7,6 +7,7 @@ import type {
   NormalizedImageNode,
   NormalizedColumnsNode,
   NormalizedGalleryNode,
+  NormalizedVideoNode,
   NormalizedQuoteNode,
   NormalizedListNode,
   NormalizedDividerNode,
@@ -26,6 +27,13 @@ import {
   normalizeDocumentImageTextWrap,
 } from "../utils/gallery-image-presentation";
 import { sanitizeSafeImageSrc } from "../utils/document-sanitizer";
+import {
+  buildEditorialVideoCanonicalUrl,
+  buildEditorialVideoEmbedUrl,
+  EDITORIAL_VIDEO_IFRAME_SECURITY_PROPS,
+  getEditorialVideoProviderLabel,
+  resolveEditorialVideoFromAttrs,
+} from "../utils/editorial-video";
 import { cn } from "@/lib/utils";
 
 /** Paso canónico de sangría compartido con IndentationExtension y document-news-adapter (24px por nivel). */
@@ -83,6 +91,8 @@ export function DocumentNodeRenderer({
       return renderColumns(node, className, onImageClick, onGalleryImageClick);
     case "gallery":
       return renderGallery(node, className, onImageClick, onGalleryImageClick);
+    case "video":
+      return renderVideo(node, className);
     case "quote":
       return renderQuote(node, className);
     case "list":
@@ -650,6 +660,66 @@ function renderGallery(
         })}
       </div>
     </div>
+  );
+}
+
+function renderVideo(node: NormalizedVideoNode, customClassName: string) {
+  const resolved = resolveEditorialVideoFromAttrs({
+    provider: node.attrs?.provider,
+    videoId: node.attrs?.videoId,
+    url: node.attrs?.url,
+    aspectRatio: node.attrs?.aspectRatio,
+  });
+
+  if (!resolved) {
+    return null;
+  }
+
+  const embedUrl = buildEditorialVideoEmbedUrl(resolved.provider, resolved.videoId);
+  const canonicalUrl = buildEditorialVideoCanonicalUrl(resolved.provider, resolved.videoId);
+  if (!embedUrl) {
+    return null;
+  }
+
+  const providerLabel = getEditorialVideoProviderLabel(resolved.provider);
+  const caption =
+    typeof node.attrs?.caption === "string" && node.attrs.caption.trim()
+      ? node.attrs.caption.trim()
+      : null;
+
+  return (
+    <figure
+      key={node.id}
+      id={node.id}
+      data-node="editorialVideo"
+      data-provider={resolved.provider}
+      data-video-id={resolved.videoId}
+      className={cn(
+        "my-6 sm:my-8 w-full max-w-full clear-both overflow-hidden",
+        customClassName,
+      )}
+    >
+      <div className="relative w-full aspect-video rounded-2xl overflow-hidden border border-border/70 bg-black/95 shadow-sm">
+        <iframe
+          src={embedUrl}
+          title={caption ? `Video de ${providerLabel}: ${caption}` : `Video de ${providerLabel}`}
+          className="absolute inset-0 w-full h-full border-0"
+          {...EDITORIAL_VIDEO_IFRAME_SECURITY_PROPS}
+        />
+      </div>
+      {caption && (
+        <figcaption className="mt-2.5 px-2 text-center text-xs sm:text-sm italic text-muted-foreground">
+          {caption}
+        </figcaption>
+      )}
+      {canonicalUrl && (
+        <div className="sr-only">
+          <a href={canonicalUrl} target="_blank" rel="noopener noreferrer">
+            Ver video en {providerLabel}
+          </a>
+        </div>
+      )}
+    </figure>
   );
 }
 

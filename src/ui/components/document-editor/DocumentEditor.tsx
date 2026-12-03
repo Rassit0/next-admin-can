@@ -40,6 +40,10 @@ import { createDocumentExtensions } from "./extensions";
 import { DocumentTopRibbon } from "./DocumentTopRibbon";
 import { DocumentBubbleToolbar } from "./DocumentBubbleToolbar";
 import { computeContentHash } from "./utils/hash";
+import {
+  resolveEditorialVideoFromAttrs,
+  sanitizeEditorialVideoCaption,
+} from "./utils/editorial-video";
 
 /**
  * Fase 3B.1: Sanitizador recursivo en profundidad (Tree Traversal).
@@ -81,6 +85,30 @@ export function sanitizeNodeRecursive(node: unknown): unknown {
         .filter((img): img is NonNullable<typeof img> => img !== null);
     }
     nextAttrs = cleanAttrs;
+  } else if (candidate.type === "editorialVideo" && candidate.attrs) {
+    const resolved = resolveEditorialVideoFromAttrs({
+      provider: candidate.attrs.provider,
+      videoId: candidate.attrs.videoId,
+      url: candidate.attrs.url,
+      aspectRatio: candidate.attrs.aspectRatio,
+    });
+    if (resolved) {
+      nextAttrs = {
+        provider: resolved.provider,
+        videoId: resolved.videoId,
+        url: resolved.canonicalUrl,
+        caption: sanitizeEditorialVideoCaption(candidate.attrs.caption),
+        aspectRatio: resolved.aspectRatio,
+      };
+    } else {
+      nextAttrs = {
+        provider: "youtube",
+        videoId: "",
+        url: "",
+        caption: null,
+        aspectRatio: "16/9",
+      };
+    }
   }
 
   // Fase B: Sanitización estricta de marcas en línea (ej. purgar enlaces con protocolos no autorizados)

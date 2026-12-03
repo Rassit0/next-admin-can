@@ -29,6 +29,7 @@ import {
   Minus,
   Image as ImageIcon,
   Images,
+  Video,
   Columns2,
   Columns3,
   RemoveFormatting,
@@ -38,6 +39,7 @@ import {
 } from "lucide-react";
 import type { DocumentFeatures } from "./types/editor-api";
 import { isValidLinkHref } from "./types/document-schema";
+import { parseEditorialVideoUrl } from "./utils/editorial-video";
 import {
   DOCUMENT_COLOR_PALETTE,
   DOCUMENT_HIGHLIGHT_PALETTE,
@@ -73,6 +75,10 @@ export function DocumentTopRibbon({
   const [linkText, setLinkText] = useState("");
   const [linkError, setLinkError] = useState<string | null>(null);
   const [showColumnsPopover, setShowColumnsPopover] = useState(false);
+  const [showVideoPopover, setShowVideoPopover] = useState(false);
+  const [videoUrl, setVideoUrl] = useState("");
+  const [videoCaption, setVideoCaption] = useState("");
+  const [videoError, setVideoError] = useState<string | null>(null);
   const [showMobileExtraTools, setShowMobileExtraTools] = useState(false);
 
   const colorPickerRef = useRef<HTMLDivElement>(null);
@@ -81,6 +87,7 @@ export function DocumentTopRibbon({
   const spacingPickerRef = useRef<HTMLDivElement>(null);
   const linkPopoverRef = useRef<HTMLDivElement>(null);
   const columnsPopoverRef = useRef<HTMLDivElement>(null);
+  const videoPopoverRef = useRef<HTMLDivElement>(null);
   const imageFileInputRef = useRef<HTMLInputElement>(null);
 
   const closeAllPopovers = useCallback(() => {
@@ -90,6 +97,7 @@ export function DocumentTopRibbon({
     setShowSpacingPicker(false);
     setShowLinkPopover(false);
     setShowColumnsPopover(false);
+    setShowVideoPopover(false);
     editor?.commands.clearFormatPreview();
   }, [editor]);
 
@@ -115,6 +123,9 @@ export function DocumentTopRibbon({
       }
       if (columnsPopoverRef.current && !columnsPopoverRef.current.contains(target)) {
         setShowColumnsPopover(false);
+      }
+      if (videoPopoverRef.current && !videoPopoverRef.current.contains(target)) {
+        setShowVideoPopover(false);
       }
     }
     document.addEventListener("pointerdown", handleClickOutside);
@@ -243,6 +254,123 @@ export function DocumentTopRibbon({
     setLinkError(null);
     setShowLinkPopover(false);
   };
+
+  const handleOpenVideoPopover = () => {
+    const next = !showVideoPopover;
+    closeAllPopovers();
+    if (next) {
+      setVideoUrl("");
+      setVideoCaption("");
+      setVideoError(null);
+      setShowVideoPopover(true);
+    }
+  };
+
+  const handleInsertVideo = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const parsed = parseEditorialVideoUrl(videoUrl);
+    if (!parsed.ok) {
+      setVideoError(parsed.error);
+      return;
+    }
+
+    if (editor?.commands.insertEditorialVideo) {
+      const inserted = editor.commands.insertEditorialVideo({
+        url: parsed.video.canonicalUrl,
+        caption: videoCaption.trim() || null,
+      });
+      if (!inserted) {
+        setVideoError("No se pudo insertar el video en la posición actual.");
+        return;
+      }
+    }
+
+    setVideoUrl("");
+    setVideoCaption("");
+    setVideoError(null);
+    setShowVideoPopover(false);
+  };
+
+  const renderVideoPopover = () => (
+    <div
+      data-testid="video-insert-popover"
+      className="absolute top-full right-0 sm:left-0 sm:right-auto mt-1.5 p-3 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-50 w-80 max-w-[calc(100vw-24px)]"
+      role="dialog"
+      aria-label="Insertar video editorial"
+    >
+      <form onSubmit={handleInsertVideo} className="space-y-2.5">
+        <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
+          <Video className="w-3.5 h-3.5 text-red-500" />
+          <span>Insertar video de YouTube</span>
+        </div>
+
+        <div className="space-y-1">
+          <input
+            type="text"
+            data-testid="video-url-input"
+            aria-label="URL del video de YouTube"
+            value={videoUrl}
+            onChange={(e) => {
+              setVideoUrl(e.target.value);
+              if (videoError) setVideoError(null);
+            }}
+            placeholder="https://www.youtube.com/watch?v=..."
+            className={`w-full px-2.5 py-1.5 text-xs rounded border bg-[var(--surface-secondary)] text-[var(--foreground)] focus:outline-none focus:ring-2 ${
+              videoError
+                ? "border-[var(--danger)] focus:ring-[var(--danger)]"
+                : "border-[var(--border)] focus:ring-primary"
+            }`}
+            autoFocus
+          />
+          <p className="text-[10px] text-[var(--muted)]">
+            Compatible con enlaces de YouTube (watch, youtu.be, shorts, live).
+          </p>
+        </div>
+
+        <input
+          type="text"
+          data-testid="video-caption-input"
+          aria-label="Pie de video opcional"
+          value={videoCaption}
+          onChange={(e) => setVideoCaption(e.target.value)}
+          placeholder="Pie de video (opcional)"
+          maxLength={300}
+          className="w-full px-2.5 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-primary"
+        />
+
+        {videoError && (
+          <p
+            role="alert"
+            data-testid="video-url-error"
+            className="text-[11px] text-[var(--danger)] font-medium leading-snug"
+          >
+            {videoError}
+          </p>
+        )}
+
+        <div className="flex items-center justify-end gap-1.5 pt-1">
+          <button
+            type="button"
+            data-testid="video-insert-cancel"
+            onClick={() => {
+              setShowVideoPopover(false);
+              setVideoError(null);
+            }}
+            className="px-2.5 py-1 text-xs text-[var(--muted)] hover:bg-[var(--surface-secondary)] rounded cursor-pointer"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            data-testid="video-insert-submit"
+            className="px-2.5 py-1 text-xs bg-primary text-white font-medium rounded hover:bg-primary/90 cursor-pointer"
+          >
+            Insertar video
+          </button>
+        </div>
+      </form>
+    </div>
+  );
 
   const renderLinkPopover = () => (
     <div
@@ -1368,7 +1496,7 @@ export function DocumentTopRibbon({
               )}
             </div>
 
-            {(features.link || features.blockquote || features.horizontalRule || features.images || features.columns) && (
+            {(features.link || features.blockquote || features.horizontalRule || features.images || features.columns || features.video) && (
               <div className="h-5 w-[1px] bg-border mx-1 shrink-0" aria-hidden="true" />
             )}
 
@@ -1479,6 +1607,26 @@ export function DocumentTopRibbon({
                   <Images className="w-4 h-4" />
                 </button>
               )}
+
+              {features.video && (
+                <div className="relative" ref={activeTab === "inicio" ? videoPopoverRef : undefined}>
+                  <button
+                    type="button"
+                    data-testid="ribbon-video-btn"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={handleOpenVideoPopover}
+                    disabled={readOnly}
+                    aria-label="Insertar video"
+                    aria-pressed={editor.isActive("editorialVideo")}
+                    aria-expanded={showVideoPopover}
+                    className={`${buttonBase} ${editor.isActive("editorialVideo") ? buttonActive : ""}`}
+                    title="Insertar video de YouTube"
+                  >
+                    <Video className="w-4 h-4" />
+                  </button>
+                  {showVideoPopover && activeTab === "inicio" && renderVideoPopover()}
+                </div>
+              )}
             </div>
           </>
         )}
@@ -1518,6 +1666,27 @@ export function DocumentTopRibbon({
                 <Images className="w-4 h-4 text-neon" />
                 <span>Galería</span>
               </button>
+            )}
+
+            {features.video && (
+              <div className="relative" ref={activeTab === "insertar" ? videoPopoverRef : undefined}>
+                <button
+                  type="button"
+                  data-testid="ribbon-insert-video-btn"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={handleOpenVideoPopover}
+                  disabled={readOnly}
+                  aria-label="Insertar video"
+                  aria-pressed={editor.isActive("editorialVideo")}
+                  aria-expanded={showVideoPopover}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-red-500/10 text-foreground hover:bg-red-500/15 border border-red-500/25 transition-colors cursor-pointer"
+                  title="Insertar video de YouTube"
+                >
+                  <Video className="w-4 h-4 text-red-500" />
+                  <span>Video</span>
+                </button>
+                {showVideoPopover && activeTab === "insertar" && renderVideoPopover()}
+              </div>
             )}
 
             {features.link && (

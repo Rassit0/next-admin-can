@@ -382,6 +382,31 @@ export interface EditorialGalleryNode {
   attrs: EditorialGalleryAttrs;
 }
 
+export type EditorialVideoProvider = "youtube";
+
+export const EDITORIAL_VIDEO_PROVIDERS: readonly EditorialVideoProvider[] = [
+  "youtube",
+] as const;
+
+export type EditorialVideoAspectRatio = "16/9";
+
+export const EDITORIAL_VIDEO_ASPECT_RATIOS: readonly EditorialVideoAspectRatio[] = [
+  "16/9",
+] as const;
+
+export interface EditorialVideoAttrs {
+  provider: EditorialVideoProvider;
+  videoId: string;
+  url: string;
+  caption?: string | null;
+  aspectRatio?: EditorialVideoAspectRatio;
+}
+
+export interface EditorialVideoNode {
+  type: "editorialVideo";
+  attrs: EditorialVideoAttrs;
+}
+
 export type BlockNode =
   | ParagraphNode
   | HeadingNode
@@ -392,7 +417,8 @@ export type BlockNode =
   | HorizontalRuleNode
   | EditorialColumnsNode
   | EditorialColumnNode
-  | EditorialGalleryNode;
+  | EditorialGalleryNode
+  | EditorialVideoNode;
 
 // ============================================================================
 // 4. ESTRUCTURA CANÓNICA DEL DOCUMENTO
@@ -769,12 +795,15 @@ export function validateDocumentNodesRecursively(node: unknown): boolean {
     content?: unknown[];
   };
 
-  // Validar nodos de imagen y galería editorial
+  // Validar nodos de imagen, galería y video editorial
   if (candidate.type === "documentImage") {
     return isDocumentImageNode(candidate);
   }
   if (candidate.type === "editorialGallery") {
     return isEditorialGalleryNode(candidate);
+  }
+  if (candidate.type === "editorialVideo") {
+    return isEditorialVideoNode(candidate);
   }
 
   // Validar marcas de enlace en nodos (ej. text)
@@ -874,6 +903,35 @@ export function isEditorialGalleryNode(node: unknown): node is EditorialGalleryN
     if (!Array.isArray(images) || images.length > MAX_EDITORIAL_GALLERY_IMAGES) {
       return false;
     }
+  }
+  return true;
+}
+
+const VALID_EDITORIAL_VIDEO_PROVIDER_SET = new Set<string>(EDITORIAL_VIDEO_PROVIDERS);
+const VALID_EDITORIAL_VIDEO_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
+
+export function isEditorialVideoNode(node: unknown): node is EditorialVideoNode {
+  if (!node || typeof node !== "object") return false;
+  const n = node as Partial<EditorialVideoNode>;
+  if (n.type !== "editorialVideo" || !n.attrs || typeof n.attrs !== "object") {
+    return false;
+  }
+  const { provider, videoId, url, aspectRatio } = n.attrs;
+  if (typeof provider !== "string" || !VALID_EDITORIAL_VIDEO_PROVIDER_SET.has(provider)) {
+    return false;
+  }
+  if (typeof videoId !== "string" || !VALID_EDITORIAL_VIDEO_ID_REGEX.test(videoId.trim())) {
+    return false;
+  }
+  if (typeof url !== "string" || !isValidLinkHref(url)) {
+    return false;
+  }
+  if (
+    aspectRatio !== undefined &&
+    aspectRatio !== null &&
+    !(EDITORIAL_VIDEO_ASPECT_RATIOS as readonly string[]).includes(aspectRatio)
+  ) {
+    return false;
   }
   return true;
 }

@@ -61,6 +61,10 @@ export interface DocumentFeatures {
    * Fase 4.3: Soporte para galerías editoriales de imágenes múltiples.
    */
   gallery?: boolean;
+  /**
+   * Fase 5.5: Soporte para bloques editoriales de video (YouTube).
+   */
+  video?: boolean;
 }
 
 export interface DocumentToolbarConfig {

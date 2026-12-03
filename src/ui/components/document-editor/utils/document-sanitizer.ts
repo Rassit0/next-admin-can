@@ -117,6 +117,9 @@ const SAFE_EDITORIAL_DATA_ATTRS = [
   "data-indent-left",
   "data-indent-right",
   "data-first-line-indent",
+  "data-provider",
+  "data-video-id",
+  "data-aspect-ratio",
 ];
 
 /**

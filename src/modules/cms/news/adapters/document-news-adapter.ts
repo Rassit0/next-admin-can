@@ -13,6 +13,9 @@ import {
   isMosaicColumnsValue,
   resolveMosaicVariant,
   serializeMosaicColumns,
+  resolveEditorialVideoFromAttrs,
+  sanitizeEditorialVideoCaption,
+  serializeEditorialVideoToHtml,
 } from "@/ui/components/document-editor";
 import type { INews } from "../interfaces/news.interface";
 
@@ -420,6 +423,15 @@ export function serializeNodesToHtml(nodes: unknown[]): string {
             `<div class="editorial-gallery__items">${itemsHtml}</div>` +
             `</div>`
           );
+        }
+        case "editorialVideo": {
+          return serializeEditorialVideoToHtml({
+            provider: node.attrs?.provider,
+            videoId: node.attrs?.videoId,
+            url: node.attrs?.url,
+            caption: node.attrs?.caption,
+            aspectRatio: node.attrs?.aspectRatio,
+          });
         }
         default:
           return children;
@@ -1223,6 +1235,42 @@ export function documentEditorToNewsPayload(params: {
             }),
           },
         });
+        break;
+      }
+
+      case "editorialVideo": {
+        flushPendingRichText();
+        const resolved = resolveEditorialVideoFromAttrs({
+          provider: node.attrs?.provider,
+          videoId: node.attrs?.videoId,
+          url: node.attrs?.url,
+          aspectRatio: node.attrs?.aspectRatio,
+        });
+        if (!resolved) {
+          break;
+        }
+        const caption = sanitizeEditorialVideoCaption(node.attrs?.caption);
+        const videoHtml = serializeEditorialVideoToHtml({
+          provider: resolved.provider,
+          videoId: resolved.videoId,
+          url: resolved.canonicalUrl,
+          caption,
+          aspectRatio: resolved.aspectRatio,
+        });
+        if (videoHtml) {
+          blocks.push({
+            type: "RichText",
+            props: {
+              id: generateBlockId("video"),
+              text: videoHtml,
+            },
+          });
+          if (caption) {
+            derivedPlainText += `${caption}\n\n`;
+          } else {
+            derivedPlainText += `Ver video en YouTube (${resolved.canonicalUrl})\n\n`;
+          }
+        }
         break;
       }
 

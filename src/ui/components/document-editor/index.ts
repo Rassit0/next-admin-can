@@ -54,6 +54,12 @@ export {
   EDITORIAL_GALLERY_GAPS,
   EDITORIAL_GALLERY_IMAGE_FITS,
   MAX_EDITORIAL_GALLERY_IMAGES,
+  type EditorialVideoProvider,
+  type EditorialVideoAspectRatio,
+  type EditorialVideoAttrs,
+  type EditorialVideoNode,
+  EDITORIAL_VIDEO_PROVIDERS,
+  EDITORIAL_VIDEO_ASPECT_RATIOS,
   type TextNode,
   type DocumentImageAttrs,
   type DocumentImageNode,
@@ -85,6 +91,7 @@ export {
   isEditorialColumnsNode,
   isEditorialColumnNode,
   isEditorialGalleryNode,
+  isEditorialVideoNode,
   isLinkMark,
   isValidLinkHref,
   isDocumentImageNode,
@@ -141,6 +148,7 @@ export {
   EditorialColumnExtension,
   EditorialGalleryExtension,
   EditorialBlockquoteExtension,
+  EditorialVideoExtension,
   Blockquote,
   HorizontalRule,
   Link,
@@ -148,6 +156,25 @@ export {
 export { EditorialColumnsView } from "./views/EditorialColumnsView";
 export { EditorialGalleryView } from "./views/EditorialGalleryView";
 export { EditorialBlockquoteView } from "./views/EditorialBlockquoteView";
+export { EditorialVideoView } from "./views/EditorialVideoView";
+
+export {
+  DEFAULT_EDITORIAL_VIDEO_ASPECT_RATIO,
+  EDITORIAL_VIDEO_IFRAME_SECURITY_PROPS,
+  isSupportedVideoProvider,
+  isValidYouTubeVideoId,
+  normalizeEditorialVideoAspectRatio,
+  buildEditorialVideoCanonicalUrl,
+  buildEditorialVideoEmbedUrl,
+  buildEditorialVideoThumbnailUrl,
+  parseEditorialVideoUrl,
+  resolveEditorialVideoFromAttrs,
+  sanitizeEditorialVideoCaption,
+  serializeEditorialVideoToHtml,
+  getEditorialVideoProviderLabel,
+  type ParsedEditorialVideo,
+  type EditorialVideoParseResult,
+} from "./utils/editorial-video";
 
 export { computeContentHash } from "./utils/hash";
 
@@ -233,6 +260,7 @@ export {
   type NormalizedColumnsAttrs,
   type NormalizedGalleryImage,
   type NormalizedGalleryAttrs,
+  type NormalizedVideoAttrs,
   type NormalizedQuoteAttrs,
   type NormalizedListAttrs,
   type NormalizedTableCellAttrs,
@@ -243,6 +271,7 @@ export {
   type NormalizedColumnNode,
   type NormalizedColumnsNode,
   type NormalizedGalleryNode,
+  type NormalizedVideoNode,
   type NormalizedQuoteNode,
   type NormalizedListItemNode,
   type NormalizedListNode,

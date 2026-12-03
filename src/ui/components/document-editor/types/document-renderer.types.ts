@@ -16,6 +16,8 @@ import type {
   EditorialGalleryGap,
   EditorialGalleryImageFit,
   EditorialGalleryMosaicVariant,
+  EditorialVideoProvider,
+  EditorialVideoAspectRatio,
   TextAlignment,
 } from "./document-schema";
 import type { NormalizedStructuredContent } from "@/modules/cms/news/adapters/document-news-adapter";
@@ -163,6 +165,15 @@ export interface NormalizedGalleryAttrs {
   totalImagesCount: number;
 }
 
+export interface NormalizedVideoAttrs {
+  provider: EditorialVideoProvider;
+  videoId: string;
+  url: string;
+  embedUrl: string;
+  caption?: string | null;
+  aspectRatio: EditorialVideoAspectRatio;
+}
+
 export interface NormalizedQuoteAttrs {
   author?: string | null;
 }
@@ -229,6 +240,12 @@ export interface NormalizedGalleryNode {
   attrs: NormalizedGalleryAttrs;
 }
 
+export interface NormalizedVideoNode {
+  type: "video";
+  id: string;
+  attrs: NormalizedVideoAttrs;
+}
+
 export interface NormalizedQuoteNode {
   type: "quote";
   id: string;
@@ -286,6 +303,7 @@ export type NormalizedBlockNode =
   | NormalizedImageNode
   | NormalizedColumnsNode
   | NormalizedGalleryNode
+  | NormalizedVideoNode
   | NormalizedQuoteNode
   | NormalizedListNode
   | NormalizedDividerNode
@@ -299,6 +317,7 @@ export type DocumentNodeType =
   | "columns"
   | "column"
   | "gallery"
+  | "video"
   | "quote"
   | "list"
   | "listItem"
@@ -318,6 +337,7 @@ export interface NormalizedDocumentMetadata {
   readingTimeMinutes: number;
   hasImages: boolean;
   hasGalleries: boolean;
+  hasVideos?: boolean;
   hasColumns: boolean;
   hasTables: boolean;
 }
