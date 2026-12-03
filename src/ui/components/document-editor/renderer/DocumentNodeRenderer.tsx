@@ -28,10 +28,7 @@ import {
 } from "../utils/gallery-image-presentation";
 import { sanitizeSafeImageSrc } from "../utils/document-sanitizer";
 import {
-  buildEditorialVideoCanonicalUrl,
-  buildEditorialVideoEmbedUrl,
-  EDITORIAL_VIDEO_IFRAME_SECURITY_PROPS,
-  getEditorialVideoProviderLabel,
+  getEditorialVideoPresentationConfig,
   resolveEditorialVideoFromAttrs,
 } from "../utils/editorial-video";
 import { cn } from "@/lib/utils";
@@ -675,13 +672,10 @@ function renderVideo(node: NormalizedVideoNode, customClassName: string) {
     return null;
   }
 
-  const embedUrl = buildEditorialVideoEmbedUrl(resolved.provider, resolved.videoId);
-  const canonicalUrl = buildEditorialVideoCanonicalUrl(resolved.provider, resolved.videoId);
-  if (!embedUrl) {
-    return null;
-  }
-
-  const providerLabel = getEditorialVideoProviderLabel(resolved.provider);
+  const presentation = getEditorialVideoPresentationConfig(
+    resolved.provider,
+    resolved.aspectRatio,
+  );
   const caption =
     typeof node.attrs?.caption === "string" && node.attrs.caption.trim()
       ? node.attrs.caption.trim()
@@ -699,12 +693,21 @@ function renderVideo(node: NormalizedVideoNode, customClassName: string) {
         customClassName,
       )}
     >
-      <div className="relative w-full aspect-video rounded-2xl overflow-hidden border border-border/70 bg-black/95 shadow-sm">
+      <div
+        className={cn(
+          presentation.frameWrapperClassName,
+          "rounded-2xl border border-border/70 shadow-sm",
+        )}
+      >
         <iframe
-          src={embedUrl}
-          title={caption ? `Video de ${providerLabel}: ${caption}` : `Video de ${providerLabel}`}
+          src={resolved.embedUrl}
+          title={
+            caption
+              ? `Video de ${resolved.providerLabel}: ${caption}`
+              : `Video de ${resolved.providerLabel}`
+          }
           className="absolute inset-0 w-full h-full border-0"
-          {...EDITORIAL_VIDEO_IFRAME_SECURITY_PROPS}
+          {...resolved.iframeSecurityProps}
         />
       </div>
       {caption && (
@@ -712,13 +715,11 @@ function renderVideo(node: NormalizedVideoNode, customClassName: string) {
           {caption}
         </figcaption>
       )}
-      {canonicalUrl && (
-        <div className="sr-only">
-          <a href={canonicalUrl} target="_blank" rel="noopener noreferrer">
-            Ver video en {providerLabel}
-          </a>
-        </div>
-      )}
+      <div className="sr-only">
+        <a href={resolved.canonicalUrl} target="_blank" rel="noopener noreferrer">
+          Ver video en {resolved.providerLabel}
+        </a>
+      </div>
     </figure>
   );
 }

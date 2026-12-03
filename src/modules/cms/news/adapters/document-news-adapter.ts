@@ -1268,7 +1268,7 @@ export function documentEditorToNewsPayload(params: {
           if (caption) {
             derivedPlainText += `${caption}\n\n`;
           } else {
-            derivedPlainText += `Ver video en YouTube (${resolved.canonicalUrl})\n\n`;
+            derivedPlainText += `Ver video en ${resolved.providerLabel} (${resolved.canonicalUrl})\n\n`;
           }
         }
         break;

@@ -15,12 +15,11 @@ import {
   ArrowUp,
   ArrowDown,
   MessageSquare,
+  Info,
 } from "lucide-react";
 import {
-  buildEditorialVideoCanonicalUrl,
-  buildEditorialVideoEmbedUrl,
-  EDITORIAL_VIDEO_IFRAME_SECURITY_PROPS,
-  getEditorialVideoProviderLabel,
+  detectVideoProviderFromUrl,
+  getEditorialVideoPresentationConfig,
   parseEditorialVideoUrl,
   resolveEditorialVideoFromAttrs,
   sanitizeEditorialVideoCaption,
@@ -69,15 +68,26 @@ export function EditorialVideoView({
   const currentPos = typeof getPos === "function" ? getPos() : undefined;
   const moveBounds = getBlockMoveBounds(editor, currentPos);
 
-  const embedUrl = resolvedVideo
-    ? buildEditorialVideoEmbedUrl(resolvedVideo.provider, resolvedVideo.videoId)
-    : null;
-  const canonicalUrl = resolvedVideo
-    ? buildEditorialVideoCanonicalUrl(resolvedVideo.provider, resolvedVideo.videoId)
-    : null;
-  const providerLabel = resolvedVideo
-    ? getEditorialVideoProviderLabel(resolvedVideo.provider)
-    : "Video";
+  const embedUrl = resolvedVideo?.embedUrl ?? null;
+  const canonicalUrl = resolvedVideo?.canonicalUrl ?? null;
+  const providerLabel = resolvedVideo?.providerLabel ?? "Video";
+
+  const presentation = resolvedVideo
+    ? getEditorialVideoPresentationConfig(
+        resolvedVideo.provider,
+        resolvedVideo.aspectRatio,
+      )
+    : {
+        badgeClassName: "bg-muted text-muted-foreground border-border",
+        frameWrapperClassName:
+          "relative w-full aspect-video bg-zinc-950 overflow-hidden",
+        aspectLabel: "16:9",
+      };
+
+  const detectedDraftAdapter = useMemo(
+    () => (urlDraft.trim() ? detectVideoProviderFromUrl(urlDraft) : null),
+    [urlDraft],
+  );
 
   const iframeKey = embedUrl ?? "";
   const isIframeLoaded = Boolean(iframeKey) && iframeLoadedKey === iframeKey;
@@ -109,7 +119,7 @@ export function EditorialVideoView({
     (e?: React.FormEvent) => {
       e?.preventDefault();
       if (!isEditable) return;
-      const parsed = parseEditorialVideoUrl(urlDraft, rawAspectRatio);
+      const parsed = parseEditorialVideoUrl(urlDraft);
       if (!parsed.ok) {
         setUrlError(parsed.error);
         return;
@@ -123,7 +133,7 @@ export function EditorialVideoView({
       setUrlError(null);
       setIsEditingUrl(false);
     },
-    [isEditable, urlDraft, rawAspectRatio, updateAttributes],
+    [isEditable, urlDraft, updateAttributes],
   );
 
   const handleCommitCaption = useCallback(() => {
@@ -172,12 +182,17 @@ export function EditorialVideoView({
         className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b border-[var(--border)] bg-[var(--surface-secondary)]/70"
       >
         <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20 shrink-0">
+          <span
+            data-testid="video-provider-badge"
+            className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-semibold border shrink-0 ${presentation.badgeClassName}`}
+          >
             <Video className="w-3.5 h-3.5" />
             <span>{providerLabel}</span>
           </span>
           <span className="text-[11px] text-[var(--muted)] font-mono truncate hidden sm:inline">
-            {resolvedVideo ? `ID: ${resolvedVideo.videoId} · 16:9` : "Enlace inválido"}
+            {resolvedVideo
+              ? `ID: ${resolvedVideo.videoId} · ${presentation.aspectLabel}`
+              : "Enlace inválido o no disponible"}
           </span>
         </div>
 
@@ -229,8 +244,8 @@ export function EditorialVideoView({
               target="_blank"
               rel="noopener noreferrer"
               data-testid="video-open-external-link"
-              aria-label="Abrir video en YouTube en una nueva pestaña"
-              title="Abrir en YouTube"
+              aria-label={`Abrir video en ${providerLabel} en una nueva pestaña`}
+              title={`Abrir en ${providerLabel}`}
               className="inline-flex items-center justify-center w-7 h-7 rounded-md text-[var(--muted)] hover:text-primary hover:bg-[var(--overlay)] transition-colors"
             >
               <ExternalLink className="w-3.5 h-3.5" />
@@ -252,7 +267,7 @@ export function EditorialVideoView({
         </div>
       </div>
 
-      {/* Formulario inline para reemplazar el enlace del video */}
+      {/* Formulario inline para reemplazar el enlace del video (autodetección multiplataforma) */}
       {isEditable && isEditingUrl && (
         <div
           contentEditable={false}
@@ -262,12 +277,19 @@ export function EditorialVideoView({
           onKeyDown={stopProseMirrorEvent}
         >
           <form onSubmit={handleSubmitUrlEdit} className="space-y-2">
-            <label
-              htmlFor={`video-edit-input-${resolvedVideo?.videoId ?? "new"}`}
-              className="block text-xs font-semibold text-[var(--foreground)]"
-            >
-              Reemplazar URL del video de YouTube
-            </label>
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor={`video-edit-input-${resolvedVideo?.videoId ?? "new"}`}
+                className="block text-xs font-semibold text-[var(--foreground)]"
+              >
+                Reemplazar URL del video (YouTube, TikTok, Instagram o Facebook)
+              </label>
+              {detectedDraftAdapter && (
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
+                  Detectado: {detectedDraftAdapter.label}
+                </span>
+              )}
+            </div>
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <input
                 id={`video-edit-input-${resolvedVideo?.videoId ?? "new"}`}
@@ -285,7 +307,7 @@ export function EditorialVideoView({
                     handleCancelUrlEdit();
                   }
                 }}
-                placeholder="https://www.youtube.com/watch?v=..."
+                placeholder="https://www.youtube.com/..., tiktok.com/@.../video/..., instagram.com/reel/... o facebook.com/..."
                 className={`flex-1 min-w-0 px-2.5 py-1.5 text-xs rounded-md border bg-[var(--surface-secondary)] text-[var(--foreground)] focus:outline-none focus:ring-2 ${
                   urlError
                     ? "border-[var(--danger)] focus:ring-[var(--danger)]"
@@ -327,74 +349,103 @@ export function EditorialVideoView({
         </div>
       )}
 
-      {/* Contenedor responsive 16:9 del reproductor */}
+      {/* Contenedor responsive adaptable al formato (16:9 horizontal / 9:16 o 4:5 vertical) */}
       <div
         contentEditable={false}
-        className="relative w-full aspect-video bg-black/95 overflow-hidden"
+        className="w-full bg-[var(--surface-secondary)]/30 py-0 sm:py-2"
       >
-        {embedUrl && !hasIframeError ? (
-          <>
-            {!isIframeLoaded && (
-              <div
-                data-testid="video-loading-state"
-                className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-zinc-950/90 text-zinc-300 z-10 pointer-events-none"
-              >
-                <Loader2 className="w-6 h-6 animate-spin text-primary" />
-                <span className="text-xs font-medium">
-                  Cargando vista previa de {providerLabel}...
-                </span>
+        <div className={presentation.frameWrapperClassName}>
+          {resolvedVideo && embedUrl && !hasIframeError ? (
+            <>
+              {!isIframeLoaded && (
+                <div
+                  data-testid="video-loading-state"
+                  className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-zinc-950/90 text-zinc-300 z-10 pointer-events-none"
+                >
+                  <Loader2 className="w-6 h-6 animate-spin text-primary" />
+                  <span className="text-xs font-medium">
+                    Cargando vista previa de {providerLabel}...
+                  </span>
+                </div>
+              )}
+              <iframe
+                key={iframeKey}
+                src={embedUrl}
+                title={
+                  rawCaption
+                    ? `Video de ${providerLabel}: ${rawCaption}`
+                    : `Video de ${providerLabel}`
+                }
+                className="absolute inset-0 w-full h-full border-0"
+                onLoad={() => setIframeLoadedKey(iframeKey)}
+                onError={() => setIframeErrorKey(iframeKey)}
+                {...resolvedVideo.iframeSecurityProps}
+              />
+            </>
+          ) : (
+            <div
+              data-testid="video-error-state"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center bg-zinc-950 text-zinc-200"
+            >
+              <AlertCircle className="w-8 h-8 text-amber-400" />
+              <div className="space-y-1 max-w-md">
+                <p className="text-sm font-semibold">
+                  No se pudo cargar la vista previa del video
+                </p>
+                <p className="text-xs text-zinc-400">
+                  Verifica que el enlace sea público y corresponda a una plataforma compatible, o ábrelo externamente.
+                </p>
               </div>
-            )}
-            <iframe
-              key={iframeKey}
-              src={embedUrl}
-              title={rawCaption ? `Video de ${providerLabel}: ${rawCaption}` : `Video de ${providerLabel}`}
-              className="absolute inset-0 w-full h-full border-0"
-              onLoad={() => setIframeLoadedKey(iframeKey)}
-              onError={() => setIframeErrorKey(iframeKey)}
-              {...EDITORIAL_VIDEO_IFRAME_SECURITY_PROPS}
-            />
-          </>
-        ) : (
-          <div
-            data-testid="video-error-state"
-            className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center bg-zinc-950 text-zinc-200"
-          >
-            <AlertCircle className="w-8 h-8 text-amber-400" />
-            <div className="space-y-1 max-w-md">
-              <p className="text-sm font-semibold">
-                No se pudo cargar la vista previa del video
-              </p>
-              <p className="text-xs text-zinc-400">
-                Verifica que el enlace de YouTube sea válido y público, o reemplázalo por otro video.
-              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {isEditable && (
+                  <button
+                    type="button"
+                    onClick={handleOpenUrlEditor}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-primary text-white hover:bg-primary/90 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Cambiar enlace</span>
+                  </button>
+                )}
+                {canonicalUrl && (
+                  <a
+                    href={canonicalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-white/10 text-white hover:bg-white/20"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Abrir en {providerLabel}</span>
+                  </a>
+                )}
+              </div>
             </div>
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {isEditable && (
-                <button
-                  type="button"
-                  onClick={handleOpenUrlEditor}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-primary text-white hover:bg-primary/90 cursor-pointer"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  <span>Cambiar enlace</span>
-                </button>
-              )}
-              {canonicalUrl && (
-                <a
-                  href={canonicalUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-white/10 text-white hover:bg-white/20"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Abrir en YouTube</span>
-                </a>
-              )}
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
+
+      {/* Nota discreta sobre restricciones de privacidad de plataforma (TikTok/Instagram/Facebook) */}
+      {isEditable && resolvedVideo?.privacyHint && (
+        <div
+          contentEditable={false}
+          className="px-3 py-1.5 border-t border-[var(--border)] bg-[var(--surface-secondary)]/40 flex items-center justify-between gap-2 text-[11px] text-[var(--muted)]"
+        >
+          <span className="flex items-center gap-1.5 min-w-0">
+            <Info className="w-3.5 h-3.5 shrink-0 opacity-75" />
+            <span className="truncate">{resolvedVideo.privacyHint}</span>
+          </span>
+          {canonicalUrl && (
+            <a
+              href={canonicalUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="shrink-0 font-medium text-primary hover:underline"
+            >
+              Ver en {providerLabel}
+            </a>
+          )}
+        </div>
+      )}
 
       {/* Pie de video opcional */}
       {isEditable ? (

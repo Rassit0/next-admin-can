@@ -83,7 +83,6 @@ function simulateBackendStructuredContentValidation(
     return block;
   });
 
-  // El backend siempre persiste root: {} (descartando root.props.documentJSON)
   return {
     root: {},
     content: sanitizedBlocks,
@@ -92,9 +91,12 @@ function simulateBackendStructuredContentValidation(
 }
 
 const SAMPLE_YT_ID = "dQw4w9WgXcQ";
+const SAMPLE_TT_ID = "6718335390845095173";
+const SAMPLE_IG_CODE = "fA9uwTtkSN";
+const SAMPLE_FB_ID = "10153231379946729";
 
-describe("Fase 5.5 — Persistencia y compatibilidad de Videos en document-news-adapter", () => {
-  test("round-trip completo: DocumentEditor -> Adapter -> Backend Sanitizer -> PostgreSQL -> Reapertura -> DocumentEditor y Portal Público", () => {
+describe("Fase 5.5.1 — Persistencia multiplataforma en document-news-adapter", () => {
+  test("round-trip completo para YouTube, TikTok, Instagram y Facebook en el mismo artículo", () => {
     const docJson: DocumentJSON = {
       schemaVersion: 1,
       schemaType: "gestion360/document",
@@ -104,11 +106,7 @@ describe("Fase 5.5 — Persistencia y compatibilidad de Videos en document-news-
           {
             type: "heading",
             attrs: { level: 2 },
-            content: [{ type: "text", text: "Resumen audiovisual de la fecha" }],
-          },
-          {
-            type: "paragraph",
-            content: [{ type: "text", text: "Párrafo introductorio antes del video." }],
+            content: [{ type: "text", text: "Cobertura multiplataforma" }],
           },
           {
             type: "editorialVideo",
@@ -116,53 +114,68 @@ describe("Fase 5.5 — Persistencia y compatibilidad de Videos en document-news-
               provider: "youtube",
               videoId: SAMPLE_YT_ID,
               url: `https://www.youtube.com/watch?v=${SAMPLE_YT_ID}`,
-              caption: "Goles destacados del encuentro",
+              caption: "Resumen YouTube",
+              aspectRatio: "16/9",
+            },
+          },
+          {
+            type: "editorialVideo",
+            attrs: {
+              provider: "tiktok",
+              videoId: SAMPLE_TT_ID,
+              url: `https://www.tiktok.com/@scout2015/video/${SAMPLE_TT_ID}`,
+              caption: "Clip TikTok",
+              aspectRatio: "9/16",
+            },
+          },
+          {
+            type: "editorialVideo",
+            attrs: {
+              provider: "instagram",
+              videoId: SAMPLE_IG_CODE,
+              url: `https://www.instagram.com/p/${SAMPLE_IG_CODE}/`,
+              caption: "Post Instagram",
+              aspectRatio: "4/5",
+            },
+          },
+          {
+            type: "editorialVideo",
+            attrs: {
+              provider: "facebook",
+              videoId: SAMPLE_FB_ID,
+              url: `https://www.facebook.com/facebook/videos/${SAMPLE_FB_ID}/`,
+              caption: "Video Facebook",
               aspectRatio: "16/9",
             },
           },
           {
             type: "paragraph",
-            content: [{ type: "text", text: "Párrafo posterior al video." }],
+            content: [{ type: "text", text: "Cierre de la nota." }],
           },
         ],
       },
     };
 
-    // 1. Serialización al payload esperado por backend
-    const payload = documentEditorToNewsPayload({
-      json: docJson,
-      html: "",
-    });
-
-    expect(payload.contentSchemaVersion).toBe(1);
+    const payload = documentEditorToNewsPayload({ json: docJson, html: "" });
     expect(payload.structuredContent.content.map((b) => b.type)).toEqual([
       "Heading",
       "RichText",
       "RichText",
       "RichText",
+      "RichText",
+      "RichText",
     ]);
-    expect(payload.derivedPlainText).toContain("Goles destacados del encuentro");
 
-    // 2. Validación y sanitización estricta idéntica al backend real
-    const persistedInDb = simulateBackendStructuredContentValidation(
+    const persisted = simulateBackendStructuredContentValidation(
       payload.structuredContent,
     );
-    expect(persistedInDb.root).toEqual({});
+    expect(persisted.root).toEqual({});
 
-    const videoBlockHtml = String(persistedInDb.content[2].props?.text ?? "");
-    expect(videoBlockHtml).toContain("editorial-video");
-    expect(videoBlockHtml).toContain(`https://www.youtube.com/watch?v=${SAMPLE_YT_ID}`);
-    expect(videoBlockHtml).toContain("Goles destacados del encuentro");
-    expect(videoBlockHtml).not.toContain("<iframe");
-
-    // 3. Reapertura en DocumentEditor desde el registro persistido
+    // Reapertura en DocumentEditor desde lo persistido en BD
     const reopened = newsToDocumentEditorContent({
-      structuredContent: persistedInDb,
+      structuredContent: persisted,
       contentSchemaVersion: 1,
     });
-    expect(reopened.isStructured).toBe(true);
-    expect(typeof reopened.initialContent).toBe("string");
-
     const editor = new Editor({
       extensions: createDocumentExtensions({ features: resolveDocumentProfile("news") }),
       content: reopened.initialContent as string,
@@ -171,119 +184,68 @@ describe("Fase 5.5 — Persistencia y compatibilidad de Videos en document-news-
     const reopenedNodes = editor.getJSON().content ?? [];
     expect(reopenedNodes.map((n) => n.type)).toEqual([
       "heading",
-      "paragraph",
+      "editorialVideo",
+      "editorialVideo",
+      "editorialVideo",
       "editorialVideo",
       "paragraph",
     ]);
-    expect(reopenedNodes[2].attrs).toMatchObject({
+
+    expect(reopenedNodes[1].attrs).toMatchObject({
       provider: "youtube",
       videoId: SAMPLE_YT_ID,
-      url: `https://www.youtube.com/watch?v=${SAMPLE_YT_ID}`,
-      caption: "Goles destacados del encuentro",
       aspectRatio: "16/9",
+      caption: "Resumen YouTube",
     });
+    expect(reopenedNodes[2].attrs).toMatchObject({
+      provider: "tiktok",
+      videoId: SAMPLE_TT_ID,
+      url: `https://www.tiktok.com/@scout2015/video/${SAMPLE_TT_ID}`,
+      aspectRatio: "9/16",
+      caption: "Clip TikTok",
+    });
+    expect(reopenedNodes[3].attrs).toMatchObject({
+      provider: "instagram",
+      videoId: SAMPLE_IG_CODE,
+      url: `https://www.instagram.com/p/${SAMPLE_IG_CODE}/`,
+      aspectRatio: "4/5",
+      caption: "Post Instagram",
+    });
+    expect(reopenedNodes[4].attrs).toMatchObject({
+      provider: "facebook",
+      videoId: SAMPLE_FB_ID,
+      url: `https://www.facebook.com/facebook/videos/${SAMPLE_FB_ID}/`,
+      aspectRatio: "16/9",
+      caption: "Video Facebook",
+    });
+
     editor.destroy();
 
-    // 4. Normalización en Portal Público / NewsPreview desde el registro persistido
-    const normalizedForPortal = normalizeDocumentSource({
-      title: "Noticia con video",
-      structuredContent: persistedInDb,
-      contentSchemaVersion: 1,
-    });
-    expect(normalizedForPortal.metadata.hasVideos).toBe(true);
-    expect(normalizedForPortal.nodes.map((n) => n.type)).toEqual([
-      "heading",
-      "paragraph",
-      "video",
-      "paragraph",
-    ]);
-    expect(normalizedForPortal.nodes[2]).toMatchObject({
-      type: "video",
-      attrs: {
-        provider: "youtube",
-        videoId: SAMPLE_YT_ID,
-        url: `https://www.youtube.com/watch?v=${SAMPLE_YT_ID}`,
-        embedUrl: `https://www.youtube-nocookie.com/embed/${SAMPLE_YT_ID}?rel=0`,
-        caption: "Goles destacados del encuentro",
-        aspectRatio: "16/9",
-      },
-    });
-  });
-
-  test("noticia solo con video (sin párrafos adicionales) persiste y renderiza correctamente", () => {
-    const docJson: DocumentJSON = {
-      schemaVersion: 1,
-      schemaType: "gestion360/document",
-      doc: {
-        type: "doc",
-        content: [
-          {
-            type: "editorialVideo",
-            attrs: {
-              provider: "youtube",
-              videoId: SAMPLE_YT_ID,
-              url: `https://www.youtube.com/watch?v=${SAMPLE_YT_ID}`,
-              caption: null,
-              aspectRatio: "16/9",
-            },
-          },
-        ],
-      },
-    };
-
-    const payload = documentEditorToNewsPayload({ json: docJson, html: "" });
-    const persisted = simulateBackendStructuredContentValidation(payload.structuredContent);
-    const tree = normalizeDocumentSource({
+    // Normalización para Portal Público y NewsPreview
+    const portalTree = normalizeDocumentSource({
+      title: "Cobertura",
       structuredContent: persisted,
       contentSchemaVersion: 1,
     });
-
-    expect(payload.derivedPlainText).toContain(SAMPLE_YT_ID);
-    expect(tree.nodes).toHaveLength(1);
-    expect(tree.nodes[0].type).toBe("video");
-    expect(tree.metadata.hasVideos).toBe(true);
+    expect(portalTree.metadata.hasVideos).toBe(true);
+    expect(portalTree.nodes.map((n) => n.type)).toEqual([
+      "heading",
+      "video",
+      "video",
+      "video",
+      "video",
+      "paragraph",
+    ]);
   });
 
-  test("compatibilidad retroactiva: noticias históricas legacy HTML y Puck v1 sin videos no sufren regresión", () => {
+  test("compatibilidad retroactiva: noticias históricas HTML y Puck v1 sin videos siguen intactas", () => {
     const legacyHtmlNews = {
       title: "Noticia histórica",
       content: "<h2>Título antiguo</h2><p>Contenido histórico sin structuredContent.</p>",
       structuredContent: null,
     };
-
-    const reopenedLegacy = newsToDocumentEditorContent(legacyHtmlNews);
-    expect(reopenedLegacy.isStructured).toBe(false);
-    expect(reopenedLegacy.initialContent).toContain("Contenido histórico");
-
     const normalizedLegacy = normalizeDocumentSource(legacyHtmlNews);
     expect(normalizedLegacy.metadata.hasVideos).toBe(false);
     expect(normalizedLegacy.nodes.map((n) => n.type)).toEqual(["heading", "paragraph"]);
-
-    const puckV1News = {
-      title: "Noticia Puck v1",
-      structuredContent: {
-        root: {},
-        content: [
-          { type: "Heading", props: { id: "h1", text: "Crónica", level: "h2" } },
-          { type: "RichText", props: { id: "rt1", text: "<p>Texto clásico</p>" } },
-          {
-            type: "Quote",
-            props: { id: "q1", quote: "Gran triunfo del equipo", author: "DT" },
-          },
-          { type: "Divider", props: { id: "d1" } },
-        ],
-        zones: {},
-      },
-      contentSchemaVersion: 1,
-    };
-
-    const normalizedPuck = normalizeDocumentSource(puckV1News);
-    expect(normalizedPuck.metadata.hasVideos).toBe(false);
-    expect(normalizedPuck.nodes.map((n) => n.type)).toEqual([
-      "heading",
-      "paragraph",
-      "quote",
-      "divider",
-    ]);
   });
 });

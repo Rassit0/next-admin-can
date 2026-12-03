@@ -39,7 +39,11 @@ import {
 } from "lucide-react";
 import type { DocumentFeatures } from "./types/editor-api";
 import { isValidLinkHref } from "./types/document-schema";
-import { parseEditorialVideoUrl } from "./utils/editorial-video";
+import {
+  detectVideoProviderFromUrl,
+  getEditorialVideoPresentationConfig,
+  parseEditorialVideoUrl,
+} from "./utils/editorial-video";
 import {
   DOCUMENT_COLOR_PALETTE,
   DOCUMENT_HIGHLIGHT_PALETTE,
@@ -291,86 +295,148 @@ export function DocumentTopRibbon({
     setShowVideoPopover(false);
   };
 
-  const renderVideoPopover = () => (
-    <div
-      data-testid="video-insert-popover"
-      className="absolute top-full right-0 sm:left-0 sm:right-auto mt-1.5 p-3 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-50 w-80 max-w-[calc(100vw-24px)]"
-      role="dialog"
-      aria-label="Insertar video editorial"
-    >
-      <form onSubmit={handleInsertVideo} className="space-y-2.5">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
-          <Video className="w-3.5 h-3.5 text-red-500" />
-          <span>Insertar video de YouTube</span>
-        </div>
+  const renderVideoPopover = () => {
+    const trimmedInput = videoUrl.trim();
+    const liveDetection = trimmedInput ? detectVideoProviderFromUrl(trimmedInput) : null;
+    const liveParse = trimmedInput ? parseEditorialVideoUrl(trimmedInput) : null;
+    const validVideo = liveParse?.ok ? liveParse.video : null;
+    const badgeConfig = validVideo
+      ? getEditorialVideoPresentationConfig(validVideo.provider, validVideo.aspectRatio)
+      : null;
 
-        <div className="space-y-1">
+    return (
+      <div
+        data-testid="video-insert-popover"
+        className="absolute top-full right-0 sm:left-0 sm:right-auto mt-1.5 p-3 bg-[var(--overlay)] text-[var(--overlay-foreground)] rounded-xl shadow-2xl border border-[var(--border)] ring-1 ring-black/10 [.dark_&]:ring-white/10 z-50 w-80 sm:w-96 max-w-[calc(100vw-24px)]"
+        role="dialog"
+        aria-label="Insertar video editorial multiplataforma"
+      >
+        <form onSubmit={handleInsertVideo} className="space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--foreground)]">
+              <Video className="w-3.5 h-3.5 text-primary" />
+              <span>Insertar video multimedia</span>
+            </div>
+            {(validVideo || liveDetection) && (
+              <span
+                data-testid="video-detected-provider"
+                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                  badgeConfig
+                    ? badgeConfig.badgeClassName
+                    : "bg-primary/10 text-primary border-primary/20"
+                }`}
+              >
+                {validVideo ? validVideo.providerLabel : liveDetection?.label}
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-1">
+            <input
+              type="text"
+              data-testid="video-url-input"
+              aria-label="URL del video (YouTube, TikTok, Instagram o Facebook)"
+              value={videoUrl}
+              onChange={(e) => {
+                setVideoUrl(e.target.value);
+                if (videoError) setVideoError(null);
+              }}
+              placeholder="Pega enlace de YouTube, TikTok, Instagram o Facebook..."
+              className={`w-full px-2.5 py-1.5 text-xs rounded border bg-[var(--surface-secondary)] text-[var(--foreground)] focus:outline-none focus:ring-2 ${
+                videoError
+                  ? "border-[var(--danger)] focus:ring-[var(--danger)]"
+                  : validVideo
+                    ? "border-emerald-500/60 focus:ring-emerald-500"
+                    : "border-[var(--border)] focus:ring-primary"
+              }`}
+              autoFocus
+            />
+            <p className="text-[10px] text-[var(--muted)] leading-snug">
+              Soporta YouTube, TikTok (`@usuario/video/ID`), Instagram (`/reel/...` o `/p/...`) y Facebook (`/watch/?v=...`, `/reel/...` o `/videos/...`).
+            </p>
+          </div>
+
+          {validVideo && (
+            <div
+              data-testid="video-popover-preview"
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface-secondary)]/60 overflow-hidden"
+            >
+              <div className="px-2.5 py-1.5 flex items-center justify-between text-[10px] border-b border-[var(--border)]">
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                  ✓ Video válido · Vista previa ({validVideo.aspectRatio})
+                </span>
+                <span className="font-mono text-[var(--muted)] truncate max-w-[130px]">
+                  {validVideo.videoId}
+                </span>
+              </div>
+              <div
+                className={
+                  validVideo.isVertical
+                    ? "w-full max-w-[140px] mx-auto my-2 aspect-[9/16] bg-black/90 relative overflow-hidden rounded"
+                    : "w-full max-h-44 aspect-video bg-black/90 relative overflow-hidden"
+                }
+              >
+                <iframe
+                  key={validVideo.embedUrl}
+                  src={validVideo.embedUrl}
+                  title={`Vista previa de ${validVideo.providerLabel}`}
+                  className="absolute inset-0 w-full h-full border-0"
+                  {...validVideo.iframeSecurityProps}
+                />
+              </div>
+              {validVideo.privacyHint && (
+                <p className="px-2.5 py-1 text-[10px] text-[var(--muted)] leading-snug border-t border-[var(--border)]">
+                  {validVideo.privacyHint}
+                </p>
+              )}
+            </div>
+          )}
+
           <input
             type="text"
-            data-testid="video-url-input"
-            aria-label="URL del video de YouTube"
-            value={videoUrl}
-            onChange={(e) => {
-              setVideoUrl(e.target.value);
-              if (videoError) setVideoError(null);
-            }}
-            placeholder="https://www.youtube.com/watch?v=..."
-            className={`w-full px-2.5 py-1.5 text-xs rounded border bg-[var(--surface-secondary)] text-[var(--foreground)] focus:outline-none focus:ring-2 ${
-              videoError
-                ? "border-[var(--danger)] focus:ring-[var(--danger)]"
-                : "border-[var(--border)] focus:ring-primary"
-            }`}
-            autoFocus
+            data-testid="video-caption-input"
+            aria-label="Pie de video opcional"
+            value={videoCaption}
+            onChange={(e) => setVideoCaption(e.target.value)}
+            placeholder="Pie editorial del video (opcional)"
+            maxLength={300}
+            className="w-full px-2.5 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-primary"
           />
-          <p className="text-[10px] text-[var(--muted)]">
-            Compatible con enlaces de YouTube (watch, youtu.be, shorts, live).
-          </p>
-        </div>
 
-        <input
-          type="text"
-          data-testid="video-caption-input"
-          aria-label="Pie de video opcional"
-          value={videoCaption}
-          onChange={(e) => setVideoCaption(e.target.value)}
-          placeholder="Pie de video (opcional)"
-          maxLength={300}
-          className="w-full px-2.5 py-1.5 text-xs rounded border border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--foreground)] focus:outline-none focus:ring-2 focus:ring-primary"
-        />
+          {videoError && (
+            <p
+              role="alert"
+              data-testid="video-url-error"
+              className="text-[11px] text-[var(--danger)] font-medium leading-snug"
+            >
+              {videoError}
+            </p>
+          )}
 
-        {videoError && (
-          <p
-            role="alert"
-            data-testid="video-url-error"
-            className="text-[11px] text-[var(--danger)] font-medium leading-snug"
-          >
-            {videoError}
-          </p>
-        )}
-
-        <div className="flex items-center justify-end gap-1.5 pt-1">
-          <button
-            type="button"
-            data-testid="video-insert-cancel"
-            onClick={() => {
-              setShowVideoPopover(false);
-              setVideoError(null);
-            }}
-            className="px-2.5 py-1 text-xs text-[var(--muted)] hover:bg-[var(--surface-secondary)] rounded cursor-pointer"
-          >
-            Cancelar
-          </button>
-          <button
-            type="submit"
-            data-testid="video-insert-submit"
-            className="px-2.5 py-1 text-xs bg-primary text-white font-medium rounded hover:bg-primary/90 cursor-pointer"
-          >
-            Insertar video
-          </button>
-        </div>
-      </form>
-    </div>
-  );
+          <div className="flex items-center justify-end gap-1.5 pt-1">
+            <button
+              type="button"
+              data-testid="video-insert-cancel"
+              onClick={() => {
+                setShowVideoPopover(false);
+                setVideoError(null);
+              }}
+              className="px-2.5 py-1 text-xs text-[var(--muted)] hover:bg-[var(--surface-secondary)] rounded cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="submit"
+              data-testid="video-insert-submit"
+              className="px-2.5 py-1 text-xs bg-primary text-white font-medium rounded hover:bg-primary/90 cursor-pointer"
+            >
+              Insertar video
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  };
 
   const renderLinkPopover = () => (
     <div
@@ -1620,7 +1686,7 @@ export function DocumentTopRibbon({
                     aria-pressed={editor.isActive("editorialVideo")}
                     aria-expanded={showVideoPopover}
                     className={`${buttonBase} ${editor.isActive("editorialVideo") ? buttonActive : ""}`}
-                    title="Insertar video de YouTube"
+                    title="Insertar video (YouTube, TikTok, Instagram, Facebook)"
                   >
                     <Video className="w-4 h-4" />
                   </button>
@@ -1680,7 +1746,7 @@ export function DocumentTopRibbon({
                   aria-pressed={editor.isActive("editorialVideo")}
                   aria-expanded={showVideoPopover}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-red-500/10 text-foreground hover:bg-red-500/15 border border-red-500/25 transition-colors cursor-pointer"
-                  title="Insertar video de YouTube"
+                  title="Insertar video (YouTube, TikTok, Instagram, Facebook)"
                 >
                   <Video className="w-4 h-4 text-red-500" />
                   <span>Video</span>

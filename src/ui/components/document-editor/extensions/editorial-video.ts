@@ -5,6 +5,9 @@ import { ReactNodeViewRenderer } from "@tiptap/react";
 import { EditorialVideoView } from "../views/EditorialVideoView";
 import {
   DEFAULT_EDITORIAL_VIDEO_ASPECT_RATIO,
+  aspectRatioToVideoCssClass,
+  extractAspectRatioFromVideoClasses,
+  getEditorialVideoProviderLabel,
   normalizeEditorialVideoAspectRatio,
   parseEditorialVideoUrl,
   resolveEditorialVideoFromAttrs,
@@ -29,7 +32,7 @@ declare module "@tiptap/core" {
   interface Commands<ReturnType> {
     editorialVideo: {
       /**
-       * Inserta un bloque editorial de video validado (YouTube) en la posición actual del cursor.
+       * Inserta un bloque editorial de video validado (YouTube, TikTok, Instagram o Facebook).
        * Rechaza URLs inválidas o proveedores no permitidos devolviendo `false` sin alterar el documento.
        */
       insertEditorialVideo: (options: InsertEditorialVideoOptions) => ReturnType;
@@ -49,6 +52,20 @@ declare module "@tiptap/core" {
 }
 
 /**
+ * Extrae el proveedor desde clases persistidas en backend cuando `data-*` fue filtrado.
+ */
+function extractProviderFromClassName(
+  className?: string | null,
+): EditorialVideoProvider | undefined {
+  if (!className) return undefined;
+  if (className.includes("editorial-video--tiktok")) return "tiktok";
+  if (className.includes("editorial-video--instagram")) return "instagram";
+  if (className.includes("editorial-video--facebook")) return "facebook";
+  if (className.includes("editorial-video--youtube")) return "youtube";
+  return undefined;
+}
+
+/**
  * Extrae y valida los atributos de video a partir de un elemento DOM
  * (`div[data-node="editorialVideo"]` o `div.editorial-video` sanitizado por backend).
  */
@@ -59,12 +76,18 @@ function extractValidatedVideoFromElement(element: HTMLElement): {
   caption: string | null;
   aspectRatio: EditorialVideoAspectRatio;
 } | null {
-  const linkEl = element.querySelector("a.editorial-video__link, a[href]") as HTMLAnchorElement | null;
+  const linkEl = element.querySelector(
+    "a.editorial-video__link, a[href]",
+  ) as HTMLAnchorElement | null;
   const hrefFromLink = linkEl?.getAttribute("href") ?? "";
   const urlAttr = element.getAttribute("data-url") ?? "";
-  const providerAttr = element.getAttribute("data-provider") ?? undefined;
+  const providerAttr =
+    element.getAttribute("data-provider") ??
+    extractProviderFromClassName(element.className);
   const videoIdAttr = element.getAttribute("data-video-id") ?? undefined;
-  const aspectAttr = element.getAttribute("data-aspect-ratio") ?? undefined;
+  const aspectAttr =
+    element.getAttribute("data-aspect-ratio") ??
+    extractAspectRatioFromVideoClasses(element.className);
 
   const resolved = resolveEditorialVideoFromAttrs({
     provider: providerAttr,
@@ -97,7 +120,11 @@ function findTargetVideoNode(
   state: EditorState,
   explicitPos?: number,
 ): { node: PMNode; pos: number } | null {
-  if (typeof explicitPos === "number" && explicitPos >= 0 && explicitPos < state.doc.content.size) {
+  if (
+    typeof explicitPos === "number" &&
+    explicitPos >= 0 &&
+    explicitPos < state.doc.content.size
+  ) {
     const candidate = state.doc.nodeAt(explicitPos);
     if (candidate && candidate.type.name === "editorialVideo") {
       return { node: candidate, pos: explicitPos };
@@ -121,10 +148,11 @@ function findTargetVideoNode(
 }
 
 /**
- * Extensión TipTap nativa para bloques editoriales de video (Fase 5.5).
+ * Extensión TipTap nativa y multiplataforma para bloques editoriales de video (Fases 5.5 y 5.5.1).
  *
- * Modela el video como bloque atómico seleccionable y reordenable, con:
- * - Validación estricta de URL / proveedor en parseHTML y comandos.
+ * Utiliza un único tipo de nodo (`editorialVideo`) respaldado por el registro de adaptadores
+ * de proveedor (`youtube`, `tiktok`, `instagram`, `facebook`) con:
+ * - Validación estricta de URL y proveedor en `parseHTML` y comandos.
  * - Serialización HTML 100% compatible con el sanitizador del backend (`<div><a><p>`).
  * - Renderizado interactivo seguro mediante React NodeView (`EditorialVideoView`).
  */
@@ -208,9 +236,11 @@ export const EditorialVideoExtension = Node.create({
     });
 
     const provider = resolved?.provider ?? "youtube";
+    const providerLabel = resolved?.providerLabel ?? getEditorialVideoProviderLabel(provider);
     const videoId = resolved?.videoId ?? "";
     const canonicalUrl = resolved?.canonicalUrl ?? "";
-    const aspectRatio = normalizeEditorialVideoAspectRatio(node.attrs.aspectRatio);
+    const aspectRatio = resolved?.aspectRatio ?? normalizeEditorialVideoAspectRatio(node.attrs.aspectRatio);
+    const aspectClass = aspectRatioToVideoCssClass(aspectRatio);
     const caption = sanitizeEditorialVideoCaption(node.attrs.caption);
 
     const children: unknown[] = [
@@ -222,22 +252,18 @@ export const EditorialVideoExtension = Node.create({
           target: "_blank",
           rel: "noopener noreferrer",
         },
-        "Ver video en YouTube",
+        `Ver video en ${providerLabel}`,
       ],
     ];
 
     if (caption) {
-      children.push([
-        "p",
-        { class: "editorial-video__caption" },
-        caption,
-      ]);
+      children.push(["p", { class: "editorial-video__caption" }, caption]);
     }
 
     return [
       "div",
       mergeAttributes(HTMLAttributes, {
-        class: `editorial-video editorial-video--${provider} editorial-video--aspect-16-9`,
+        class: `editorial-video editorial-video--${provider} ${aspectClass}`,
         "data-node": "editorialVideo",
         "data-provider": provider,
         "data-video-id": videoId,
@@ -291,7 +317,7 @@ export const EditorialVideoExtension = Node.create({
 
           const $from = selection.$from;
 
-          // Si el cursor está dentro de columnas editoriales, insertar el video después del contenedor de columnas
+          // Si el cursor está dentro de columnas editoriales, insertar después del contenedor de columnas
           for (let d = $from.depth; d > 0; d--) {
             if ($from.node(d).type.name === "editorialColumns") {
               const afterColsPos = $from.after(d);
@@ -325,7 +351,6 @@ export const EditorialVideoExtension = Node.create({
             tr.replaceWith(replaceFrom, replaceTo, videoNode);
             insertedPos = replaceFrom;
           } else {
-            // Insertar después del bloque raíz actual para no partir texto ni corromper listas/citas
             const rootInsertPos = $from.depth >= 1 ? $from.after(1) : doc.content.size;
             tr.insert(rootInsertPos, videoNode);
             insertedPos = rootInsertPos;
@@ -357,10 +382,7 @@ export const EditorialVideoExtension = Node.create({
           const nextAttrs: Record<string, unknown> = { ...target.node.attrs };
 
           if (options.url !== undefined) {
-            const parsed = parseEditorialVideoUrl(
-              options.url,
-              options.aspectRatio ?? target.node.attrs.aspectRatio,
-            );
+            const parsed = parseEditorialVideoUrl(options.url, options.aspectRatio);
             if (!parsed.ok) {
               return false;
             }
@@ -369,7 +391,9 @@ export const EditorialVideoExtension = Node.create({
             nextAttrs.url = parsed.video.canonicalUrl;
             nextAttrs.aspectRatio = parsed.video.aspectRatio;
           } else if (options.aspectRatio !== undefined) {
-            nextAttrs.aspectRatio = normalizeEditorialVideoAspectRatio(options.aspectRatio);
+            nextAttrs.aspectRatio = normalizeEditorialVideoAspectRatio(
+              options.aspectRatio,
+            );
           }
 
           if (options.caption !== undefined) {

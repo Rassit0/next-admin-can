@@ -58,6 +58,7 @@ import type {
 } from "@/modules/cms/news/adapters/document-news-adapter";
 import { sanitizeDocumentHtml } from "../utils/document-sanitizer";
 import {
+  extractAspectRatioFromVideoClasses,
   resolveEditorialVideoFromAttrs,
   sanitizeEditorialVideoCaption,
 } from "../utils/editorial-video";
@@ -1521,11 +1522,22 @@ function processParsedHtmlElements(
       };
       findVideoMeta(item.children);
 
+      const classAspect = extractAspectRatioFromVideoClasses(attribs.class);
+      const classProvider = attribs.class?.includes("editorial-video--tiktok")
+        ? "tiktok"
+        : attribs.class?.includes("editorial-video--instagram")
+          ? "instagram"
+          : attribs.class?.includes("editorial-video--facebook")
+            ? "facebook"
+            : attribs.class?.includes("editorial-video--youtube")
+              ? "youtube"
+              : undefined;
+
       const resolved = resolveEditorialVideoFromAttrs({
-        provider: attribs["data-provider"],
+        provider: attribs["data-provider"] || classProvider,
         videoId: attribs["data-video-id"],
         url: linkHref || attribs["data-url"],
-        aspectRatio: attribs["data-aspect-ratio"],
+        aspectRatio: attribs["data-aspect-ratio"] || classAspect,
       });
 
       if (resolved) {

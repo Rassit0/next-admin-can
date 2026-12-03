@@ -382,17 +382,20 @@ export interface EditorialGalleryNode {
   attrs: EditorialGalleryAttrs;
 }
 
-export type EditorialVideoProvider = "youtube";
+import {
+  EDITORIAL_VIDEO_ASPECT_RATIOS,
+  EDITORIAL_VIDEO_PROVIDERS,
+  resolveEditorialVideoFromAttrs,
+  type EditorialVideoAspectRatio,
+  type EditorialVideoProvider,
+} from "../utils/video-providers";
 
-export const EDITORIAL_VIDEO_PROVIDERS: readonly EditorialVideoProvider[] = [
-  "youtube",
-] as const;
-
-export type EditorialVideoAspectRatio = "16/9";
-
-export const EDITORIAL_VIDEO_ASPECT_RATIOS: readonly EditorialVideoAspectRatio[] = [
-  "16/9",
-] as const;
+export {
+  EDITORIAL_VIDEO_PROVIDERS,
+  EDITORIAL_VIDEO_ASPECT_RATIOS,
+  type EditorialVideoProvider,
+  type EditorialVideoAspectRatio,
+};
 
 export interface EditorialVideoAttrs {
   provider: EditorialVideoProvider;
@@ -907,9 +910,6 @@ export function isEditorialGalleryNode(node: unknown): node is EditorialGalleryN
   return true;
 }
 
-const VALID_EDITORIAL_VIDEO_PROVIDER_SET = new Set<string>(EDITORIAL_VIDEO_PROVIDERS);
-const VALID_EDITORIAL_VIDEO_ID_REGEX = /^[A-Za-z0-9_-]{11}$/;
-
 export function isEditorialVideoNode(node: unknown): node is EditorialVideoNode {
   if (!node || typeof node !== "object") return false;
   const n = node as Partial<EditorialVideoNode>;
@@ -917,10 +917,13 @@ export function isEditorialVideoNode(node: unknown): node is EditorialVideoNode 
     return false;
   }
   const { provider, videoId, url, aspectRatio } = n.attrs;
-  if (typeof provider !== "string" || !VALID_EDITORIAL_VIDEO_PROVIDER_SET.has(provider)) {
+  if (
+    typeof provider !== "string" ||
+    !(EDITORIAL_VIDEO_PROVIDERS as readonly string[]).includes(provider)
+  ) {
     return false;
   }
-  if (typeof videoId !== "string" || !VALID_EDITORIAL_VIDEO_ID_REGEX.test(videoId.trim())) {
+  if (typeof videoId !== "string" || !videoId.trim()) {
     return false;
   }
   if (typeof url !== "string" || !isValidLinkHref(url)) {
@@ -933,7 +936,12 @@ export function isEditorialVideoNode(node: unknown): node is EditorialVideoNode 
   ) {
     return false;
   }
-  return true;
+  return resolveEditorialVideoFromAttrs({
+    provider,
+    videoId,
+    url,
+    aspectRatio,
+  }) !== null;
 }
 
 export function isLinkMark(mark: unknown): mark is LinkMark {

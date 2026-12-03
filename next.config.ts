@@ -80,7 +80,7 @@ const nextConfig: NextConfig = {
       img-src ${imgSrc};
       font-src 'self' data:;
       connect-src ${connectSrc};
-      frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com;
+      frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://www.tiktok.com https://www.instagram.com https://instagram.com https://www.facebook.com https://web.facebook.com https://www.google.com https://maps.google.com;
       frame-ancestors 'none';
       object-src 'none';
       base-uri 'self';
