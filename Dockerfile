@@ -22,7 +22,7 @@ COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1
 
 # Límite de memoria estricto para evitar que el OOM killer de Linux/Coolify detenga la compilación
-ENV NODE_OPTIONS="--max-old-space-size=1024"
+ENV NODE_OPTIONS="--max-old-space-size=1536"
 
 RUN npm run build
 
