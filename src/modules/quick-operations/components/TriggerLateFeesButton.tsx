@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button, Modal } from "@heroui/react";
 import {
@@ -39,6 +39,40 @@ const formatDate = (isoDate: string) => {
   });
 };
 
+export type RegularizationExecutionStatus =
+  | "PREVIEW"
+  | "COMPLETED"
+  | "COMPLETED_WITH_WARNINGS"
+  | "PARTIAL"
+  | "FAILED";
+
+export const deriveExecutionStatus = (
+  result: MassRegularizationResult,
+): RegularizationExecutionStatus => {
+  if (result.mode === "PREVIEW") return "PREVIEW";
+  if (
+    result.completed &&
+    result.errors.length === 0 &&
+    result.warnings.length === 0
+  ) {
+    return "COMPLETED";
+  }
+  if (
+    result.completed &&
+    result.errors.length === 0 &&
+    result.warnings.length > 0
+  ) {
+    return "COMPLETED_WITH_WARNINGS";
+  }
+  const hasPartialProgress =
+    result.membershipRegularization.chargesGenerated > 0 ||
+    result.lateFeeRegularization.lateFeesRegularized > 0;
+  if (hasPartialProgress) {
+    return "PARTIAL";
+  }
+  return "FAILED";
+};
+
 export const TriggerLateFeesButton = () => {
   const router = useRouter();
   const permissions = usePermissions();
@@ -51,6 +85,7 @@ export const TriggerLateFeesButton = () => {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isLoadingPreview, startPreviewTransition] = useTransition();
   const [isExecuting, startExecuteTransition] = useTransition();
+  const isExecutingRef = useRef(false);
 
   if (!hasPermission) {
     return null;
@@ -86,6 +121,8 @@ export const TriggerLateFeesButton = () => {
   };
 
   const handleExecute = () => {
+    if (isExecutingRef.current || isExecuting) return;
+    isExecutingRef.current = true;
     setErrorMessage(null);
     startExecuteTransition(async () => {
       try {
@@ -97,15 +134,25 @@ export const TriggerLateFeesButton = () => {
           toast.error(msg);
         } else if (res.data) {
           setResult(res.data);
-          if (res.data.completed) {
+          const status = deriveExecutionStatus(res.data);
+          if (status === "COMPLETED") {
             toast.success(
               res.message ||
                 "Regularización integral de membresías y mora completada.",
             );
-          } else {
+          } else if (status === "COMPLETED_WITH_WARNINGS") {
             toast.warning(
-              res.message ||
-                "La regularización finalizó con advertencias o errores.",
+              "Regularización completada con advertencias. Revise el detalle.",
+            );
+          } else if (status === "PARTIAL") {
+            toast.warning(
+              "Regularización parcialmente completada. Puede volver a ejecutar para completar lo pendiente sin duplicados.",
+            );
+          } else {
+            toast.error(
+              res.data.errors[0] ||
+                res.data.warnings[0] ||
+                "La regularización falló. Revise los errores e intente nuevamente.",
             );
           }
           router.refresh();
@@ -115,12 +162,15 @@ export const TriggerLateFeesButton = () => {
           "Ocurrió un error inesperado al ejecutar la regularización.";
         setErrorMessage(msg);
         toast.error(msg);
+      } finally {
+        isExecutingRef.current = false;
       }
     });
   };
 
   const isPreview = result?.mode === "PREVIEW";
   const isExecution = result?.mode === "EXECUTION";
+  const executionStatus = result ? deriveExecutionStatus(result) : null;
   const isBusy = isLoadingPreview || isExecuting;
 
   return (
@@ -192,39 +242,63 @@ export const TriggerLateFeesButton = () => {
                       {/* Resultado general */}
                       <div
                         className={`rounded-xl border p-4 ${
-                          result.errors.length > 0
-                            ? "border-danger/30 bg-danger/10"
-                            : result.warnings.length > 0 || !result.completed
+                          executionStatus === "FAILED"
+                            ? "border-danger/40 bg-danger/10"
+                            : executionStatus === "PARTIAL" ||
+                                executionStatus === "COMPLETED_WITH_WARNINGS"
                               ? "border-warning/40 bg-warning/10"
-                              : isExecution
+                              : executionStatus === "COMPLETED"
                                 ? "border-success/40 bg-success/10"
                                 : "border-primary/30 bg-primary/5"
                         }`}
                         data-testid="regularize-general-summary"
+                        data-execution-status={executionStatus ?? ""}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <div className="flex items-center gap-2 font-semibold text-sm">
-                            {isExecution ? (
-                              result.completed ? (
-                                <CheckCircle2 className="w-4 h-4 text-success" />
-                              ) : (
-                                <AlertTriangle className="w-4 h-4 text-warning" />
-                              )
+                            {executionStatus === "COMPLETED" ? (
+                              <CheckCircle2 className="w-4 h-4 text-success" />
+                            ) : executionStatus === "FAILED" ? (
+                              <ShieldAlert className="w-4 h-4 text-danger" />
+                            ) : executionStatus === "PARTIAL" ||
+                              executionStatus === "COMPLETED_WITH_WARNINGS" ? (
+                              <AlertTriangle className="w-4 h-4 text-warning" />
                             ) : (
                               <Clock className="w-4 h-4 text-primary" />
                             )}
                             <span>
-                              {isPreview
+                              {executionStatus === "PREVIEW"
                                 ? "Resultado general — Previsualización (sin cambios guardados)"
-                                : result.completed
-                                  ? "Resultado general — Operación completada"
-                                  : "Resultado general — Finalizada con advertencias o errores"}
+                                : executionStatus === "COMPLETED"
+                                  ? "Resultado general — Ejecución completada"
+                                  : executionStatus === "COMPLETED_WITH_WARNINGS"
+                                    ? "Resultado general — Ejecución completada con advertencias"
+                                    : executionStatus === "PARTIAL"
+                                      ? "Resultado general — Ejecución parcialmente completada"
+                                      : "Resultado general — Ejecución fallida"}
                             </span>
                           </div>
                           <span className="text-xs text-default-500">
                             Evaluado: {formatDate(result.evaluatedAt)}
                           </span>
                         </div>
+
+                        {executionStatus === "PARTIAL" && (
+                          <p className="mt-2 text-xs text-warning-700">
+                            Se procesaron registros parcialmente manteniendo la
+                            integridad de los datos ya guardados. Puede volver a
+                            ejecutar la regularización para completar los
+                            pendientes sin generar duplicados.
+                          </p>
+                        )}
+
+                        {executionStatus === "FAILED" && (
+                          <p className="mt-2 text-xs text-danger">
+                            No se generaron cargos ni moras en esta ejecución.
+                            Revise el detalle de errores o advertencias antes de
+                            reintentar.
+                          </p>
+                        )}
 
                         {result.warnings.length > 0 && (
                           <div className="mt-3 space-y-1">

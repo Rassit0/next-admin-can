@@ -6,6 +6,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import { PermissionsProvider } from "@/shared/providers/PermissionsProvider";
 import {
+  deriveExecutionStatus,
   REGULARIZE_MEMBERSHIP_CHARGES_PERMISSION,
   TriggerLateFeesButton,
 } from "./TriggerLateFeesButton";
@@ -290,7 +291,7 @@ describe("TriggerLateFeesButton — Regularizar membresías y mora", () => {
       expect(executeMassRegularizationAction).toHaveBeenCalledTimes(1);
       expect(
         screen.getByTestId("regularize-general-summary"),
-      ).toHaveTextContent("Operación completada");
+      ).toHaveTextContent("Ejecución completada con advertencias");
     });
 
     // No confunde detectados (3) con efectivamente generados (2)
@@ -304,5 +305,94 @@ describe("TriggerLateFeesButton — Regularizar membresías y mora", () => {
       screen.getByTestId("regularize-general-summary"),
     ).toHaveTextContent("Advertencias (1)");
     expect(mockRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("8. Distingue los 4 estados de ejecución (completada, con advertencias, parcial y fallida) y evita doble disparo simultáneo", async () => {
+    const cleanCompleted: MassRegularizationResult = {
+      ...executionMockResponse,
+      completed: true,
+      warnings: [],
+      errors: [],
+    };
+    const partialResult: MassRegularizationResult = {
+      ...executionMockResponse,
+      completed: false,
+      warnings: [],
+      errors: ["Error en regularización de mora (Paso 2): timeout"],
+      lateFeeRegularization: {
+        ...executionMockResponse.lateFeeRegularization,
+        lateFeesRegularized: 0,
+      },
+    };
+    const failedResult: MassRegularizationResult = {
+      ...executionMockResponse,
+      completed: false,
+      warnings: [],
+      errors: ["Error crítico de conexión"],
+      membershipRegularization: {
+        ...executionMockResponse.membershipRegularization,
+        chargesGenerated: 0,
+      },
+      lateFeeRegularization: {
+        ...executionMockResponse.lateFeeRegularization,
+        lateFeesRegularized: 0,
+      },
+    };
+
+    expect(deriveExecutionStatus(previewMockResponse)).toBe("PREVIEW");
+    expect(deriveExecutionStatus(cleanCompleted)).toBe("COMPLETED");
+    expect(deriveExecutionStatus(executionMockResponse)).toBe(
+      "COMPLETED_WITH_WARNINGS",
+    );
+    expect(deriveExecutionStatus(partialResult)).toBe("PARTIAL");
+    expect(deriveExecutionStatus(failedResult)).toBe("FAILED");
+
+    // Verificar en UI estado PARTIAL + prevención de doble clic rápido
+    (previewMassRegularizationAction as jest.Mock).mockResolvedValue({
+      error: false,
+      data: previewMockResponse,
+      message: "Preview OK",
+    });
+
+    let resolveExec!: (value: unknown) => void;
+    (executeMassRegularizationAction as jest.Mock).mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveExec = resolve;
+        }),
+    );
+
+    render(
+      <PermissionsProvider
+        permissions={[REGULARIZE_MEMBERSHIP_CHARGES_PERMISSION]}
+      >
+        <TriggerLateFeesButton />
+      </PermissionsProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("regularize-memberships-button"));
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("confirm-regularize-button"),
+      ).not.toBeDisabled();
+    });
+
+    const confirmBtn = screen.getByTestId("confirm-regularize-button");
+    fireEvent.click(confirmBtn);
+    fireEvent.click(confirmBtn);
+    expect(executeMassRegularizationAction).toHaveBeenCalledTimes(1);
+
+    resolveExec({
+      error: false,
+      data: partialResult,
+      message: "Parcial",
+    });
+
+    await waitFor(() => {
+      const summary = screen.getByTestId("regularize-general-summary");
+      expect(summary).toHaveAttribute("data-execution-status", "PARTIAL");
+      expect(summary).toHaveTextContent("Ejecución parcialmente completada");
+      expect(summary).toHaveTextContent("sin generar duplicados");
+    });
   });
 });
