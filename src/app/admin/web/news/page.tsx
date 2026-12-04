@@ -9,8 +9,21 @@ import {
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 
-export default async function NewsPage() {
-  const [newsResponse] = await resolvePageData([getNews()]);
+interface Props {
+  searchParams?: Promise<{
+    sortField?: string;
+    orderBy?: string;
+  }>;
+}
+
+export default async function NewsPage({ searchParams }: Props) {
+  const resolvedSearchParams = await searchParams;
+  const sortField = resolvedSearchParams?.sortField;
+  const orderBy = resolvedSearchParams?.orderBy;
+
+  const [newsResponse] = await resolvePageData([
+    getNews({ sortField, orderBy }),
+  ]);
 
   const newsData = newsResponse.data;
 
