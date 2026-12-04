@@ -27,7 +27,7 @@ El DocumentEditor permite incrustar videos directamente en las noticias mediante
 6. Pulsa **Insertar video**.
 
 ![Popover de inserción de video detectando TikTok y mostrando vista previa](../assets/cap07-videos/20-video-popover-identificacion.png)
-*Figura 7.1 — Ventana de inserción con detección automática de TikTok, vista previa interactiva en tiempo real y campo opcional de pie de video.*
+*Figura 7.1 — Ventana de inserción con detección automática de TikTok, vista previa oficial embebida en tiempo real y campo opcional de pie de video.*
 
 ---
 
@@ -50,7 +50,7 @@ Cada plataforma conserva la orientación adecuada para su formato y un encabezad
 *Figura 7.3 — Bloque editorial mostrando un video de YouTube en formato horizontal 16:9.*
 
 ![Video vertical de TikTok insertado dentro del DocumentEditor](../assets/cap07-videos/23-video-tiktok-editor.png)
-*Figura 7.4 — Bloque editorial de TikTok adaptado automáticamente a formato vertical 9:16 con reproductor funcional.*
+*Figura 7.4 — Bloque editorial de TikTok adaptado automáticamente a formato vertical 9:16 mostrando la tarjeta oficial embebida de TikTok.*
 
 ![Publicación de video de Instagram insertada en el DocumentEditor](../assets/cap07-videos/24-video-instagram-editor.png)
 *Figura 7.5 — Embed oficial de Instagram integrado en el lienzo editorial conservando su marco vertical limpio.*

@@ -4,6 +4,17 @@ Este archivo registra las actualizaciones incrementales del manual visual de usu
 
 ---
 
+## [Fase 6.1] — 2026-12-04
+
+### Actualizado (Pulido visual y coherencia institucional)
+- Sustitución de la captura del listado CMS ([01-listado-cms-noticias.png](./assets/cap01-introduccion/01-listado-cms-noticias.png)) tras retirar el registro residual de QA `[TEST FASE 5.4.2]`, mostrando únicamente las noticias institucionales publicadas del club.
+- Reemplazo de todas las capturas de videos de prueba/entretenimiento por publicaciones reales de las cuentas oficiales del **Club Atlético Nacional Oruro** en **YouTube** (`DAE95jsmcfw` y `waM8B7DtHXM`), **TikTok** (`@canoruro/video/7714695979391356180`), **Instagram** (`@candeoruro/reel/Dgcpz9BRMqC`) y **Facebook** (`candeoruro/videos/1061534903627933`), verificando la carga visible completa del reproductor de Facebook sin recuadros en blanco ([cap07-videos](./assets/cap07-videos/)).
+- Recaptura coherente e institucional de los estados de guardado, reapertura y vista previa escritorio/móvil ([cap08-guardado](./assets/cap08-guardado/) y [cap09-vista-previa](./assets/cap09-vista-previa/)), eliminando títulos temporales (*«Captura Temporal»*), extractos de prueba (*«pendiente de guardar»*), palabras partidas en la demostración y toasts superpuestos sobre metadatos.
+- Ajuste puntual de pies descriptivos en [Capítulo 7 — Videos multiplataforma](./chapters/07-videos.md) e [Índice Maestro](./index.md) para reflejar fielmente la tarjeta embebida oficial de TikTok.
+- Recompilación íntegra de [Manual-Usuario-DocumentEditor.pdf](./Manual-Usuario-DocumentEditor.pdf).
+
+---
+
 ## [Fase 6] — 2026-12-03
 
 ### Añadido

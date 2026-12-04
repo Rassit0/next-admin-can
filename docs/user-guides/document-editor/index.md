@@ -99,7 +99,7 @@ Regresar a [Portada (README)](./README.md) · Ver [Historial de cambios](./CHANG
 | **Figura 7.1** | Popover de video con autodetección y vista previa | [20-video-popover-identificacion.png](./assets/cap07-videos/20-video-popover-identificacion.png) |
 | **Figura 7.2** | Validación de enlace de video no admitido | [21-video-validacion-error.png](./assets/cap07-videos/21-video-validacion-error.png) |
 | **Figura 7.3** | Video de YouTube en el editor | [22-video-youtube-editor.png](./assets/cap07-videos/22-video-youtube-editor.png) |
-| **Figura 7.4** | Video vertical de TikTok en el editor | [23-video-tiktok-editor.png](./assets/cap07-videos/23-video-tiktok-editor.png) |
+| **Figura 7.4** | Bloque vertical de TikTok embebido en el editor | [23-video-tiktok-editor.png](./assets/cap07-videos/23-video-tiktok-editor.png) |
 | **Figura 7.5** | Publicación de video de Instagram en el editor | [24-video-instagram-editor.png](./assets/cap07-videos/24-video-instagram-editor.png) |
 | **Figura 7.6** | Video público de Facebook en el editor | [25-video-facebook-editor.png](./assets/cap07-videos/25-video-facebook-editor.png) |
 | **Figura 7.7** | Edición inline y reemplazo de URL de video | [26-video-edicion-reemplazo.png](./assets/cap07-videos/26-video-edicion-reemplazo.png) |

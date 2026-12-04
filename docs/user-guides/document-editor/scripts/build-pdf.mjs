@@ -488,7 +488,7 @@ function buildHtmlDocument() {
     <p class="cover-subtitle">Guía operativa completa para redactar, ilustrar, previsualizar y publicar noticias institucionales en el CMS de Gestión360.</p>
     <div class="cover-meta">
       <div><strong>Módulo:</strong> CMS de Noticias / DocumentEditor</div>
-      <div><strong>Versión documental:</strong> Fase 6 (basada en funcionalidades verificadas hasta Fase 5.5.2)</div>
+      <div><strong>Versión documental:</strong> Fase 6.1 (pulido visual; basada en funcionalidades verificadas hasta Fase 5.5.2)</div>
       <div><strong>Fecha de compilación:</strong> ${new Date().toISOString().slice(0, 10)}</div>
       <div><strong>Fuente editable:</strong> docs/user-guides/document-editor/chapters/</div>
     </div>

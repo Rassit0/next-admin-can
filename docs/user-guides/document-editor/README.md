@@ -2,7 +2,7 @@
 
 > **Sistema:** Gestión360 — Club Atlético Nacional (CAN)  
 > **Módulo:** CMS de Noticias / DocumentEditor  
-> **Versión del manual:** Fase 6 (documenta funcionalidades consolidadas hasta la Fase 5.5.2)  
+> **Versión del manual:** Fase 6.1 (pulido visual de capturas; documenta funcionalidades consolidadas hasta la Fase 5.5.2)  
 > **Público objetivo:** Editores, redactores, comunicadores y administradores del CMS de Noticias.
 
 ---
