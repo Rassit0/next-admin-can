@@ -11,6 +11,7 @@ export {
 
 export {
   RichTextBubbleToolbar,
+  richTextBubbleMenuPluginKey,
   type RichTextBubbleToolbarProps,
 } from "./RichTextBubbleToolbar";
 
@@ -51,9 +52,17 @@ export {
   TEXT_COLOR_PALETTE,
   TextHighlight,
   TEXT_HIGHLIGHT_PALETTE,
+  InlineDocument,
+  SingleLineExtension,
+  QuoteBreakExtension,
   type ColorSwatch,
   type CreateRichTextExtensionsOptions,
 } from "./extensions";
+
+export {
+  sanitizeInlineHtml,
+  INLINE_ALLOWED_TAGS,
+} from "./sanitizer";
 
 export {
   transformPastedHTML,

@@ -100,9 +100,22 @@ div:has(> [data-puck-rte-menu="true"]:not([data-bubble-menu="true"])),
 }
 
 /* Barra contextual (Bubble Toolbar) flotante sobre selecciones de texto en canvas */
+.puck-bubble-menu-portal,
 [data-bubble-menu="true"],
+[data-puck-rte-menu="true"][data-inline="true"],
 [data-testid="rich-text-bubble-toolbar"] {
-  z-index: 9999 !important;
+  z-index: 99999 !important;
+  pointer-events: auto !important;
+}
+
+.puck-bubble-menu-portal {
+  position: fixed !important;
+}
+
+.puck-bubble-menu-portal *,
+[data-bubble-menu="true"] * {
+  pointer-events: auto !important;
+  user-select: auto !important;
 }
 
 [class*="RichTextEditor"] .rich-text,
@@ -177,4 +190,47 @@ div:has(> [data-puck-rte-menu="true"]:not([data-bubble-menu="true"])),
     justify-content: flex-end !important;
     margin-top: 8px !important;
   }
+}
+
+/* ==========================================================================
+ * Fase 3D.2: Edición Inline en Canvas para Heading y Quote
+ * ========================================================================== */
+
+/* Heading inline ProseMirror en el canvas de Puck:
+   Hereda tipografía, peso, mayúsculas, tamaño e interlineado del encabezado contenedor */
+h1 .ProseMirror,
+h2 .ProseMirror,
+h3 .ProseMirror,
+h4 .ProseMirror,
+h5 .ProseMirror,
+h6 .ProseMirror {
+  display: inline-block;
+  min-width: 2ch;
+  width: 100%;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  outline: none;
+  border: none;
+  background: transparent;
+}
+
+/* Quote inline ProseMirror en el canvas de Puck:
+   Hereda estilo itálico, tamaño e interlineado de la cita editorial */
+blockquote .ProseMirror {
+  display: inline-block;
+  min-width: 2ch;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  font-style: inherit;
+  line-height: inherit;
+  color: inherit;
+  outline: none;
+  border: none;
+  background: transparent;
 }

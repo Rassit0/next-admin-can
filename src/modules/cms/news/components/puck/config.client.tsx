@@ -14,7 +14,12 @@ import {
   ImageTextBlock,
   GalleryBlock,
 } from "./shared-blocks";
-import { createPuckRichTextField } from "./puck-richtext-adapter";
+import {
+  createPuckHeadingField,
+  createPuckQuoteField,
+  createPuckRichTextBlockField,
+  createPuckRichTextField,
+} from "./puck-richtext-adapter";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({
@@ -49,6 +54,7 @@ type NewsBlockProps = {
     alignment?: "flex-start" | "center" | "flex-end";
     verticalAlignment?: "flex-start" | "center" | "flex-end";
     radius?: "0px" | "8px" | "16px" | "24px" | "100%";
+    layout?: "block-center" | "full-width" | "float-left" | "float-right";
   };
   TextImage: {
     text: string;
@@ -96,7 +102,9 @@ type NewsBlockProps = {
   };
   Quote: { quote: string; author?: string };
   Gallery: {
-    columns?: 1 | 2 | 3 | 4 | "1" | "2" | "3" | "4";
+    columns?: 1 | 2 | 3 | 4 | "1" | "2" | "3" | "4" | "mosaic" | "strip" | string | number;
+    layout?: "grid" | "mosaic" | "strip" | string;
+    gap?: "compact" | "medium" | "wide" | string;
     images: {
       assetId: string;
       alt: string;
@@ -280,7 +288,7 @@ export const createPuckConfig = (
     components: {
       Heading: {
         fields: {
-          text: { type: "text" },
+          text: createPuckHeadingField(),
           level: {
             type: "radio",
             options: [
@@ -303,7 +311,7 @@ export const createPuckConfig = (
       },
       RichText: {
         fields: {
-          text: createPuckRichTextField("news"),
+          text: createPuckRichTextBlockField(),
         },
         defaultProps: {
           text: "Escribe algo asombroso...",
@@ -368,9 +376,9 @@ export const createPuckConfig = (
           verticalAlignment: "center",
           radius: "16px",
         },
-        render: ({ url, assetId, alt, caption, size, alignment, verticalAlignment, radius }) => {
+        render: ({ url, assetId, alt, caption, size, alignment, verticalAlignment, radius, layout }: NewsBlockProps["Image"]) => {
           const displayUrl = assetId ? uploadedUrlsCache.get(assetId) || url : undefined;
-          return <ImageBlock url={displayUrl} alt={alt} caption={caption} size={size} alignment={alignment} verticalAlignment={verticalAlignment} radius={radius} />;
+          return <ImageBlock url={displayUrl} alt={alt} caption={caption} size={size} alignment={alignment} verticalAlignment={verticalAlignment} radius={radius} layout={layout} />;
         },
       },
       TextImage: {
@@ -563,7 +571,7 @@ export const createPuckConfig = (
       },
       Quote: {
         fields: {
-          quote: { type: "textarea" },
+          quote: createPuckQuoteField(),
           author: { type: "text" },
         },
         defaultProps: {
@@ -659,7 +667,7 @@ export const createPuckConfig = (
             },
           };
         },
-        render: ({ images, columns }) => {
+        render: ({ images, columns, layout, gap }) => {
           const resolvedImages = (images || []).map((img) => {
             const displayUrl = img.assetId
               ? uploadedUrlsCache.get(img.assetId as string) || img.url
@@ -670,7 +678,14 @@ export const createPuckConfig = (
             };
           });
 
-          return <GalleryBlock images={resolvedImages} columns={columns as string | number} />;
+          return (
+            <GalleryBlock
+              images={resolvedImages}
+              columns={columns}
+              layout={layout}
+              gap={gap}
+            />
+          );
         },
       },
       Divider: {

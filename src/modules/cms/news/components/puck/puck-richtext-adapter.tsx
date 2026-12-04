@@ -115,6 +115,7 @@ export function PuckRichTextToolbarBridge({
 export interface CreatePuckRichTextFieldOptions {
   label?: string;
   contentEditable?: boolean;
+  visible?: boolean;
   initialHeight?: React.CSSProperties["height"];
 }
 
@@ -147,6 +148,9 @@ export function createPuckRichTextField(
     ...(fieldOptions.label ? { label: fieldOptions.label } : {}),
     ...(fieldOptions.contentEditable !== undefined
       ? { contentEditable: fieldOptions.contentEditable }
+      : {}),
+    ...(fieldOptions.visible !== undefined
+      ? { visible: fieldOptions.visible }
       : {}),
     ...(fieldOptions.initialHeight !== undefined
       ? { initialHeight: fieldOptions.initialHeight }
@@ -206,4 +210,54 @@ export function createPuckCustomRichTextField(
       />
     ),
   };
+}
+
+/**
+ * Crea una definición de campo `richtext` de Puck especializada para bloques de texto enriquecido (RichText).
+ * Configura el perfil declarativo `news` (multi-párrafo, listas, enlaces, formatos, Bubble Toolbar).
+ * Habilita contentEditable: true para edición interactiva en canvas y visible: false para ocultarlo del inspector.
+ */
+export function createPuckRichTextBlockField(
+  fieldOptions: CreatePuckRichTextFieldOptions = {},
+): RichtextField {
+  return createPuckRichTextField("news", {
+    label: fieldOptions.label ?? "Texto enriquecido",
+    contentEditable: true,
+    visible: false,
+    ...fieldOptions,
+  });
+}
+
+/**
+ * Crea una definición de campo `richtext` de Puck especializada para títulos y encabezados (Heading).
+ * Configura el perfil declarativo `heading` (sin párrafos ni bloques, con supresión de Enter,
+ * marcas de estilo inline y barra flotante contextual RichTextBubbleToolbar).
+ * Habilita contentEditable: true para edición interactiva en canvas y visible: false para ocultarlo del inspector.
+ */
+export function createPuckHeadingField(
+  fieldOptions: CreatePuckRichTextFieldOptions = {},
+): RichtextField {
+  return createPuckRichTextField("heading", {
+    label: fieldOptions.label ?? "Texto del encabezado",
+    contentEditable: true,
+    visible: false,
+    ...fieldOptions,
+  });
+}
+
+/**
+ * Crea una definición de campo `richtext` de Puck especializada para citas editoriales (Quote).
+ * Configura el perfil declarativo `quote` (sin párrafos independientes, con saltos suaves <br>,
+ * marcas de estilo inline y barra flotante contextual RichTextBubbleToolbar).
+ * Habilita contentEditable: true para edición interactiva en canvas y visible: false para ocultarlo del inspector.
+ */
+export function createPuckQuoteField(
+  fieldOptions: CreatePuckRichTextFieldOptions = {},
+): RichtextField {
+  return createPuckRichTextField("quote", {
+    label: fieldOptions.label ?? "Texto de la cita",
+    contentEditable: true,
+    visible: false,
+    ...fieldOptions,
+  });
 }

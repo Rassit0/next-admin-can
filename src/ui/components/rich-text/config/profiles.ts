@@ -1,4 +1,10 @@
-export type RichTextProfileName = "news" | "compact" | "basic" | "document";
+export type RichTextProfileName =
+  | "news"
+  | "compact"
+  | "basic"
+  | "document"
+  | "heading"
+  | "quote";
 
 export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 export type TextAlignment = "left" | "center" | "right" | "justify";
@@ -152,6 +158,62 @@ export const RICH_TEXT_PROFILES: Record<
       code: true,
       codeBlock: true,
       horizontalRule: true,
+    },
+  },
+  heading: {
+    name: "heading",
+    label: "Encabezado",
+    compactToolbar: true,
+    initialHeight: 60,
+    features: {
+      headings: false,
+      bold: true,
+      italic: true,
+      underline: true,
+      strike: false,
+      bulletList: false,
+      orderedList: false,
+      blockquote: false,
+      textAlign: false,
+      lineHeight: false,
+      paragraphSpacing: false,
+      fontSize: false,
+      textColor: true,
+      textHighlight: true,
+      link: true,
+      clearFormat: true,
+      history: true,
+      code: false,
+      codeBlock: false,
+      horizontalRule: false,
+    },
+  },
+  quote: {
+    name: "quote",
+    label: "Cita Editorial",
+    compactToolbar: true,
+    initialHeight: 80,
+    features: {
+      headings: false,
+      bold: true,
+      italic: true,
+      underline: true,
+      strike: true,
+      bulletList: false,
+      orderedList: false,
+      blockquote: false,
+      textAlign: false,
+      lineHeight: false,
+      paragraphSpacing: false,
+      fontSize: false,
+      textColor: true,
+      textHighlight: true,
+      link: true,
+      clearFormat: true,
+      history: true,
+      code: false,
+      codeBlock: false,
+      horizontalRule: false,
     },
   },
 };

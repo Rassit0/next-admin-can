@@ -32,6 +32,11 @@ import { FontSize } from "./font-size";
 import { TextColor } from "./text-color";
 import { TextHighlight } from "./text-highlight";
 import { SmartClipboardExtension } from "./smart-clipboard";
+import {
+  InlineDocument,
+  SingleLineExtension,
+  QuoteBreakExtension,
+} from "./single-line";
 
 /**
  * Opciones para desactivar las extensiones internas de PuckRichText
@@ -100,27 +105,37 @@ export const createRichTextExtensions = (
   const { features } = profile;
   const forPuck = Boolean(options?.forPuck);
 
-  const extensions: Extensions = [
-    Document,
-    Paragraph,
-    Text,
-    HardBreak,
-  ];
+  const isInlineProfile =
+    profile.name === "heading" || profile.name === "quote";
 
-  // Mantener Heading en el esquema para asegurar compatibilidad con documentos existentes;
-  // si el perfil restringe niveles, se configuran los niveles permitidos.
-  if (features.headings !== false) {
-    extensions.push(
-      Heading.configure({
-        levels: features.headings,
-      }),
-    );
-  } else {
-    extensions.push(
-      Heading.configure({
-        levels: [1, 2, 3, 4, 5, 6],
-      }),
-    );
+  const extensions: Extensions = isInlineProfile
+    ? [InlineDocument, Text]
+    : [Document, Paragraph, Text, HardBreak];
+
+  if (profile.name === "heading") {
+    extensions.push(SingleLineExtension);
+  }
+
+  if (profile.name === "quote") {
+    extensions.push(HardBreak);
+    extensions.push(QuoteBreakExtension);
+  }
+
+  // Mantener Heading en el esquema para perfiles estándar basados en bloques
+  if (!isInlineProfile) {
+    if (features.headings !== false) {
+      extensions.push(
+        Heading.configure({
+          levels: features.headings,
+        }),
+      );
+    } else {
+      extensions.push(
+        Heading.configure({
+          levels: [1, 2, 3, 4, 5, 6],
+        }),
+      );
+    }
   }
 
   if (features.bold) {
@@ -135,12 +150,12 @@ export const createRichTextExtensions = (
     extensions.push(Underline);
   }
 
-  // En modo Puck o cuando el perfil habilita strike, se incluye Strike para no perder <s> existentes
-  if (features.strike || forPuck) {
+  // En modo Puck estándar o cuando el perfil habilita strike, se incluye Strike
+  if (features.strike || (!isInlineProfile && forPuck)) {
     extensions.push(Strike);
   }
 
-  if (features.bulletList || features.orderedList) {
+  if (!isInlineProfile && (features.bulletList || features.orderedList)) {
     extensions.push(ListItem);
     if (features.bulletList) {
       extensions.push(BulletList);
@@ -151,7 +166,7 @@ export const createRichTextExtensions = (
     extensions.push(ListKeymap);
   }
 
-  if (features.blockquote || forPuck) {
+  if (!isInlineProfile && (features.blockquote || forPuck)) {
     extensions.push(Blockquote);
   }
 
@@ -165,15 +180,15 @@ export const createRichTextExtensions = (
     );
   }
 
-  if (features.code || forPuck) {
+  if (!isInlineProfile && (features.code || forPuck)) {
     extensions.push(Code);
   }
 
-  if (features.codeBlock || forPuck) {
+  if (!isInlineProfile && (features.codeBlock || forPuck)) {
     extensions.push(CodeBlock);
   }
 
-  if (features.horizontalRule || forPuck) {
+  if (!isInlineProfile && (features.horizontalRule || forPuck)) {
     extensions.push(HorizontalRule);
   }
 
@@ -190,7 +205,7 @@ export const createRichTextExtensions = (
     extensions.push(StandaloneHistoryExtension);
   }
 
-  if (features.lineHeight) {
+  if (!isInlineProfile && features.lineHeight) {
     extensions.push(
       LineHeight.configure({
         types: ["heading", "paragraph"],
@@ -198,7 +213,7 @@ export const createRichTextExtensions = (
     );
   }
 
-  if (features.paragraphSpacing) {
+  if (!isInlineProfile && features.paragraphSpacing) {
     extensions.push(
       ParagraphSpacing.configure({
         types: ["heading", "paragraph"],
@@ -206,15 +221,15 @@ export const createRichTextExtensions = (
     );
   }
 
-  if (features.fontSize || forPuck) {
+  if (!isInlineProfile && (features.fontSize || forPuck)) {
     extensions.push(FontSize);
   }
 
-  if (features.textColor || forPuck) {
+  if (features.textColor || (!isInlineProfile && forPuck)) {
     extensions.push(TextColor);
   }
 
-  if (features.textHighlight || forPuck) {
+  if (features.textHighlight || (!isInlineProfile && forPuck)) {
     extensions.push(TextHighlight);
   }
 
@@ -229,4 +244,9 @@ export { FontSize, FONT_SIZE_PRESETS } from "./font-size";
 export { TextColor, TEXT_COLOR_PALETTE, type ColorSwatch } from "./text-color";
 export { TextHighlight, TEXT_HIGHLIGHT_PALETTE } from "./text-highlight";
 export { SmartClipboardExtension } from "./smart-clipboard";
+export {
+  InlineDocument,
+  SingleLineExtension,
+  QuoteBreakExtension,
+} from "./single-line";
 

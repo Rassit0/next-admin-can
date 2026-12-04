@@ -10,9 +10,13 @@ export function Crest({ className }: CrestProps) {
     <Image
       src="/logo.png"
       alt="Logo"
-      width={50}
-      height={50}
-      className={className}
+      width={96}
+      height={128}
+      className={
+        className
+          ? `${className} object-contain`
+          : "h-12 w-auto object-contain"
+      }
     />
   );
 }
